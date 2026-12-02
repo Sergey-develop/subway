@@ -1,0 +1,241 @@
+// Optional custom cues. The first million uses the bundled song by default.
+window.KGAudioFiles = {million: '', arrest: ''};
+
+window.KGAudio = (() => {
+  let context, master, background, music, club, fx, tick = 0, next = 0, proximity = 0;
+  const targets = new WeakMap();
+  let playing = false, clip = null, duckUntil = 0, clipSerial = 0, speech = null;
+  let options = {sound:true, volume:0.65};
+  const bassLine = [55,55,65.41,49,55,73.42,65.41,49];
+  const leadLine = [220,0,261.63,0,196,0,164.81,0,220,0,293.66,261.63,196,0,0,0];
+  const fadeIn=2, fadeOut=4, pauseFade=.15, resumeFade=.24, stopFade=1.2;
+  let song=null;
+  const impact = new Audio('assets/audio/streljat.mp3');
+  let lastSirenAt = -Infinity;
+  let lastImpactAt = -Infinity;
+  impact.preload = 'auto';
+  const siren = new Audio('assets/audio/paz-siren.wav');
+  siren.preload = 'auto';
+  function gain(node, volume) {
+    if (node && targets.get(node)!==volume) {
+      node.gain.setTargetAtTime(volume,context.currentTime,.065);
+      targets.set(node,volume);
+    }
+  }
+  function volumes() {
+    if (!context) return;
+    gain(master,options.sound ? Math.max(0,Math.min(1,options.volume)) : 0);
+    const level = playing ? (performance.now() < duckUntil ? .19 : 1) : 0;
+    gain(music,.38*level);
+    gain(club,.74*level*proximity);
+    impact.volume = options.sound ? options.volume : 0;
+    siren.volume = impact.volume;
+    if (clip) clip.volume = options.sound ? options.volume : 0;
+  }
+  function tone(dest,frequency,duration,at,level,wave='sine',endFrequency=frequency) {
+    if (!context) return;
+    const oscillator = context.createOscillator(), envelope = context.createGain();
+    oscillator.type = wave;
+    oscillator.frequency.setValueAtTime(frequency,at);
+    oscillator.frequency.exponentialRampToValueAtTime(Math.max(15,endFrequency),at+duration);
+    envelope.gain.setValueAtTime(.0001,at);
+    envelope.gain.exponentialRampToValueAtTime(level,at+Math.min(.014,duration*.15));
+    envelope.gain.exponentialRampToValueAtTime(.0001,at+duration);
+    oscillator.connect(envelope).connect(dest);
+    oscillator.start(at); oscillator.stop(at+duration+.01);
+    oscillator.onended = () => { oscillator.disconnect(); envelope.disconnect(); };
+  }
+  function sequence() {
+    if (!playing || !context || context.state !== 'running') return;
+    const now = context.currentTime;
+    if (next < now) next = now+.018;
+    while (next < now+.11) {
+      const step = tick % 16;
+      if (!(step%4)) tone(music,94,.22,next,.54,'sine',38);
+      if (step%4===2) tone(music,185,.065,next,.075,'triangle',92);
+      if (!(step%2)) tone(music,bassLine[(step/2)%8],.25,next,.24,'triangle');
+      if (leadLine[step]) tone(music,leadLine[step],.19,next,.060,'sine');
+      if (proximity>.007) {
+        if (!(step%2)) tone(club,115,.19,next,.62,'sine',39);
+        if (step%2===1) tone(club,bassLine[Math.floor(step/2)]*2,.12,next,.15,'triangle');
+      }
+      tick++; next+=.1442;
+    }
+    volumes();
+  }
+  function unlock() {
+    try {
+      if (!context) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        context = new AC(); master = context.createGain(); music = context.createGain();
+        club = context.createGain(); fx = context.createGain(); background=context.createGain();
+        master.connect(context.destination); background.connect(master);
+        music.connect(background); club.connect(background); fx.connect(master);
+        setInterval(sequence,60);
+        volumes();
+      }
+      if (context.state === 'suspended') context.resume().catch(()=>{});
+    } catch { /* Audio availability is independent of the run. */ }
+  }
+  function stopClip() {
+    clipSerial++;
+    if (clip) { clip.pause(); clip.onended = null; clip.onerror = null; clip = null; }
+    duckUntil = 0;
+  }
+  function clearSpeech() {
+    if (speech && window.speechSynthesis) window.speechSynthesis.cancel();
+    speech = null;
+  }
+  function fallback(name) {
+    if (!context) return;
+    const now = context.currentTime;
+    const pitches = name==='million' ? [392,494,587,784] : [196,147,98];
+    pitches.forEach((f,i)=>tone(fx,f,.35,now+i*.14,.16,'triangle'));
+  }
+  // Both gains follow the audio clock, including when a browser frame is late.
+  function songLevel(voice, now) {
+    const points=voice.points;
+    for(let i=1;i<points.length;i++){
+      const [end,b]=points[i], [start,a]=points[i-1];
+      if(now<=end)return a+(b-a)*Math.max(0,(now-start)/(end-start));
+    }
+    return 0;
+  }
+  function releaseVoice(track, seconds) {
+    const v=track.voice;
+    if(!v)return;
+    const now=context.currentTime, level=songLevel(v,now);
+    const tail=Math.min(seconds,Math.max(0,v.end-now));
+    track.offset=v.offset+Math.max(0,now-v.start);
+    track.pausedAt=now;track.pauseTail=tail;track.voice=null;
+    for(const [param,from,to] of [[v.envelope.gain,level,0],[background.gain,1-.86*level,1]]){
+      param.cancelScheduledValues(now);
+      param.setValueAtTime(from,now);
+      param.linearRampToValueAtTime(to,now+tail);
+    }
+    v.source.stop(now+tail);
+  }
+  function stopSong() {
+    if(!song)return;
+    releaseVoice(song,stopFade);
+    song=null;
+  }
+  function playSong(track) {
+    if(track!==song||!playing||!track.buffer||track.voice)return;
+    const start=context.currentTime, duration=track.buffer.duration;
+    const resuming=track.pausedAt!==null;
+    const offset=track.offset+(resuming?Math.min(track.pauseTail,start-track.pausedAt):0);
+    if(offset>=duration){song=null;return;}
+    const rise=Math.min(fadeIn,duration/2), fall=Math.min(fadeOut,duration/2);
+    const markers=[rise,duration-fall,duration];
+    if(resuming)markers.push(offset+Math.min(resumeFade,(duration-offset)/2));
+    const points=[[start,0]];
+    for(const at of [...new Set(markers)].filter(at=>at>offset).sort((a,b)=>a-b)){
+      const level=Math.min(1,at/rise,(duration-at)/fall);
+      points.push([start+(at-offset),level]);
+    }
+    const source=context.createBufferSource(), envelope=context.createGain();
+    const voice={source,envelope,points,offset,start,end:start+(duration-offset)};
+    track.voice=voice;
+    source.buffer=track.buffer;source.connect(envelope).connect(master);
+    envelope.gain.setValueAtTime(0,start);
+    // On a very quick resume the previous voice can still be fading out.
+    const bedStart=background.gain.value;
+    background.gain.cancelScheduledValues(start);
+    background.gain.setValueAtTime(bedStart,start);
+    for(const [at,level] of points.slice(1)){
+      envelope.gain.linearRampToValueAtTime(level,at);
+      background.gain.linearRampToValueAtTime(1-.86*level,at);
+    }
+    source.onended=()=>{
+      source.disconnect();envelope.disconnect();
+      if(song===track&&track.voice===voice){track.voice=null;song=null;}
+    };
+    source.start(start,offset);
+  }
+  async function startSong() {
+    if(song)return;
+    stopClip();volumes();
+    const track=song={buffer:null,voice:null,offset:0,pausedAt:null,pauseTail:0};
+    try {
+      const url=window.KGDinastiya, base64=url.slice(url.indexOf(',')+1);
+      const bytes=typeof Uint8Array.fromBase64==='function'
+        ? Uint8Array.fromBase64(base64)
+        : Uint8Array.from(atob(base64),c=>c.charCodeAt(0));
+      const buffer=await context.decodeAudioData(bytes.buffer);
+      if(song!==track)return;
+      track.buffer=buffer;
+      playSong(track);
+    } catch {
+      if(song===track){stopSong();if(playing&&options.sound)fallback('million');}
+    }
+  }
+  function special(name) {
+    if(name==='million' && !window.KGAudioFiles.million && window.KGDinastiya){
+      startSong();return;
+    }
+    stopClip();
+    const url = window.KGAudioFiles[name], serial = clipSerial;
+    duckUntil = performance.now() + 1350; volumes();
+    if (!url) { fallback(name); return; }
+    clip = new Audio(url);
+    clip.volume = options.sound ? options.volume : 0;
+    duckUntil = Infinity; volumes();
+    clip.onended = () => { if (serial===clipSerial) { stopClip(); volumes(); } };
+    const failed = () => { if (serial===clipSerial) { stopClip(); fallback(name); volumes(); } };
+    clip.onerror = failed;
+    clip.play().catch(failed);
+  }
+  function event(name,data={}) {
+    if (!context || !options.sound) return;
+    if (name==='busPass') {
+      const now = performance.now();
+      if (now - lastSirenAt < 60000) return;
+      lastSirenAt = now;
+      siren.currentTime = 0;
+      siren.play().catch(()=>{});
+      return;
+    }
+    if ((name==='hit' || name==='arrest') && performance.now()-lastImpactAt >= 60000) {
+      lastImpactAt = performance.now();
+      impact.currentTime = 0;
+      impact.play().catch(()=>{});
+    }
+    if (name==='million'||name==='arrest') { special(name); return; }
+    const now = context.currentTime;
+    if (name==='coin') tone(fx,760,.12,now,.08,'sine',1180);
+    if (name==='buff') [523,784,1047].forEach((f,i)=>tone(fx,f,.15,now+i*.055,.065,'sine'));
+    if (name==='energy') [440,660,880].forEach((f,i)=>tone(fx,f,.13,now+i*.045,.075));
+    if (name==='jump') tone(fx,120,.12,now,.085,'triangle',270);
+    if (name==='slide') tone(fx,226,.13,now,.052,'triangle',73);
+    if (name==='hit') tone(fx,105,.24,now,.21,'triangle',38);
+    if (name==='resident' && window.speechSynthesis && !window.speechSynthesis.speaking) {
+      const voice=window.speechSynthesis.getVoices().find(v=>v.localService && /^ru/i.test(v.lang));
+      const line=typeof data==='string'?data:data.text;
+      if (voice && line) {
+        speech = new SpeechSynthesisUtterance(line); speech.voice=voice;
+        speech.volume=.55*options.volume; speech.rate=1.08; window.speechSynthesis.speak(speech);
+      }
+    }
+  }
+  function mode(name) {
+    const wasPlaying = playing;
+    playing = name==='running';
+    if(name==='paused'&&song)releaseVoice(song,pauseFade);
+    if(name==='menu'||name==='arrest'||name==='results')stopSong();
+    if(playing&&song)playSong(song);
+    if (playing && !wasPlaying) { next=context?context.currentTime+.02:0; if (clip?.paused) clip.play().catch(()=>{}); }
+    if (name==='menu') { stopClip(); tick=0; proximity=0; }
+    if (name==='menu' || name==='paused') impact.pause();
+    if (name==='paused' && clip) clip.pause();
+    if (!playing) { siren.pause(); clearSpeech(); }
+    volumes();
+  }
+  function configure(settings) {
+    options={...options,...settings};
+    if (!options.sound) clearSpeech();
+    volumes();
+  }
+  return {unlock,event,mode,configure,setClub(value){proximity=Math.min(1,Math.max(0,value||0));volumes();}};
+})();

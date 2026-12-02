@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#19161c">
+  <title>Китай-город RUN</title>
+  <link rel="icon" href="assets/art/wordmark.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 8c2.4 2.2 2.4 5.8 0 8m3-11c4.2 4.1 4.2 9.9 0 14"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6-6 6"/></symbol>
+    <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M7 3h10v5c0 3.8-2 6-5 6s-5-2.2-5-6V3ZM7 5H3v2c0 3 2 4.5 5 4.5M17 5h4v2c0 3-2 4.5-5 4.5M12 14v5m-4 2h8m-7-2h6"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M3 7h8m4 0h6M3 17h3m4 0h11"/><circle cx="13" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 5v14m10-14v14" stroke-width="4"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M19 9c0 5-7 12-7 12S5 14 5 9a7 7 0 1 1 14 0Z"/><circle cx="12" cy="9" r="2"/></symbol>
+    <symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10.4" fill="#bd914f" stroke="#ebcd8e" stroke-width="1.3"/><circle cx="12" cy="12" r="8.1" fill="none" stroke="#816238" stroke-width=".8"/><path d="M10.8 8.6H8.9c-2.8 0-3.1 3-.1 3.4s2.7 3.5-.3 3.5H6.7m10.5-6.9h-1c-3.7 0-3.7 6.9 0 6.9h1" fill="none" stroke="#422e19" stroke-width="1.8"/></symbol>
+    <symbol id="i-magnet" viewBox="0 0 24 24"><g transform="rotate(25 12 12)"><path d="M4.6 4.5v9a7.4 7.4 0 0 0 14.8 0v-9h-4.1v9a3.3 3.3 0 0 1-6.6 0v-9z" fill="currentColor" stroke="none"/><path d="M4.6 4.5h4.1v4H4.6zm10.7 0h4.1v4h-4.1z" fill="#d6cdc5" stroke="none"/></g></symbol>
+    <symbol id="i-hooves" viewBox="0 0 24 24"><path d="m4 5 7-.6 1.6 6.4 3.5 3.8 4.8 1.4 1.1 3H3.5l-.8-3.8 1.1-4.8z" fill="currentColor" stroke="none"/><path d="M3.3 20.7h18" stroke="currentColor" fill="none" stroke-width="1.3"/><path d="m9.1 8.9 3-.7m-2 3.6 3.1-.9" fill="none" stroke="#4c4039" stroke-width="1.3"/></symbol>
+    <symbol id="i-double" viewBox="0 0 24 24"><rect x="1.5" y="4.3" width="21" height="15.4" rx="1.7" fill="#45424a" stroke="currentColor" stroke-width="1.4"/><rect x="4" y="6.8" width="16" height="6.7" rx="1.3" fill="currentColor" stroke="none"/><path d="M7.3 10.1h9.4" stroke="#49434a" stroke-width="1.1"/><g fill="#34313a" stroke="none"><circle cx="7.5" cy="10.1" r="1.65"/><circle cx="16.5" cy="10.1" r="1.65"/></g><path d="m6.6 18 1.1-2.2h8.6l1.1 2.2" fill="none" stroke="currentColor" stroke-width=".9"/></symbol>
+    <symbol id="i-energy" viewBox="0 0 24 24"><g transform="rotate(12 12 12)" stroke-width=".8"><rect x="6" y="3.1" width="12" height="18.2" rx="2" fill="#32c9c4" stroke="#a9e3dd"/><ellipse cx="12" cy="3.7" rx="5.6" ry="1.55" fill="#d5ddda" stroke="#697172"/><path fill="#192d30" stroke="none" d="m9.2 9.3 4.7 2-1.1-3.1 3.3 4.7-1 .6.9 4.4-4.9-3.5 1.1 2.8-3.6-4.2z"/><path d="M7.5 20.2q4 1.5 9 .1" stroke="#cee1df"/></g></symbol>
+  </svg>
+  <main id="stage" data-mode="menu">
+    <canvas id="game" aria-label="Трёхмерная трасса Китай-города"></canvas>
+    <section id="home" class="home" aria-label="Главное меню">
+      <div class="cover"></div>
+      <header class="mast">
+        <div class="place"><span class="metro-mark" aria-hidden="true">М</span><span>Москва <b>/</b> Китай-город</span></div>
+        <button id="mute" class="icon-btn" aria-label="Выключить звук" title="Звук"><svg><use href="#i-sound"/></svg></button>
+      </header>
+      <div class="home-content">
+        <h1><img class="wordmark" src="assets/art/wordmark.png" alt="Китай-город RUN"></h1>
+        <div class="menu-actions">
+          <button id="play" class="primary"><span class="play-triangle"></span><span id="play-label">Начать забег</span><kbd>Enter</kbd></button>
+          <div class="secondary-row">
+            <button id="records" class="secondary"><svg><use href="#i-trophy"/></svg>Рекорды</button>
+            <button id="settings" class="secondary"><svg><use href="#i-sliders"/></svg>Настройки</button>
+          </div>
+          <p id="error" role="alert" hidden></p>
+        </div>
+      </div>
+      <footer class="home-foot">
+        <div class="controls desktop"><span><kbd>←</kbd><kbd>→</kbd> Полоса</span><i></i><span><kbd>↑</kbd> Прыжок</span><i></i><span><kbd>↓</kbd> Подкат</span></div>
+        <div class="controls touch">Управление свайпами</div>
+        <div class="best"><svg><use href="#i-trophy"/></svg><span>Личный рекорд</span><strong id="best">0</strong></div>
+      </footer>
+    </section>
+    <div id="hud" hidden>
+      <div class="hud-left"><button id="pause" class="icon-btn" aria-label="Пауза"><svg><use href="#i-pause"/></svg></button><div class="street"><span class="zone-dot"></span><span id="zone"></span><small id="distance"></small></div></div>
+      <div class="hud-right">
+        <div class="score"><small id="multi">×1</small><strong id="score">0</strong></div>
+        <div class="loot"><span title="Sound Coins"><svg class="sound-coin" role="img" aria-label="Sound Coins"><use href="#i-coin"/></svg><b id="coins">0</b></span><span title="Энергетики"><svg role="img" aria-label="Энергетики"><use href="#i-energy"/></svg><b id="energy">0</b></span></div>
+        <div class="buffs" role="group" aria-label="Активные бафы">
+          <div class="buff" id="buff-magnet" hidden><svg aria-hidden="true"><use href="#i-magnet"/></svg><span>Моггнит</span><strong id="time-magnet"></strong></div>
+          <div class="buff" id="buff-hooves" hidden><svg aria-hidden="true"><use href="#i-hooves"/></svg><span>Копыта</span><strong id="time-hooves"></strong></div>
+          <div class="buff" id="buff-double" hidden><svg aria-hidden="true"><use href="#i-double"/></svg><span>×2 монеты</span><strong id="time-double"></strong></div>
+        </div>
+      </div>
+      <div id="tip" class="tip" hidden><span class="desktop">← → &nbsp; Полоса &emsp; ↑ &nbsp; Прыжок &emsp; ↓ &nbsp; Подкат</span><span class="touch">Свайп вбок — полоса, вверх — прыжок, вниз — подкат</span></div>
+      <div id="toast" class="toast" role="status" hidden></div>
+    </div>
+    <div id="veil" class="veil" hidden>
+      <section id="panel" class="panel" role="dialog" aria-modal="true" aria-labelledby="panel-title" tabindex="-1">
+        <button id="close" class="icon-btn close" aria-label="Закрыть"><svg><use href="#i-close"/></svg></button>
+        <h2 id="panel-title"></h2>
+        <div id="panel-body"></div>
+      </section>
+    </div>
+  </main>
+  <script src="js/audio.js"></script>
+  <script src="js/ui.js"></script>
+</body>
+</html>
