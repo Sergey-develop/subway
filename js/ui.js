@@ -5,7 +5,7 @@
   const fmt = new Intl.NumberFormat('ru-RU');
   const scripts = ['assets/vendor/three.min.js','assets/art/facade-data.js','assets/art/street-data.js',
     'assets/art/metro-data.js','assets/art/entrance-data.js','assets/art/square-data.js','assets/art/station-data.js','assets/art/street-surfaces.js','assets/art/venues-data.js','assets/art/landscape-data.js',
-    'assets/actors/police-data.js','assets/actors/bus-data.js','assets/actors/pickup-data.js','assets/audio/dinastiya-data.js',
+    'assets/actors/police-data.js','assets/actors/bus-data.js','assets/actors/pickup-data.js','assets/audio/dinastiya-data.js','assets/audio/short-cues.js',
     'assets/actors/shopper-data.js','assets/actors/metro-catcher-data.js','js/sedan.js','js/actors.js','js/metro-catcher.js','js/shopper.js','assets/actors/runner-data.js','assets/actors/slider-data.js','js/runner.js','js/street-life.js','js/venues.js','js/office.js','js/entrance.js','js/station-square.js','assets/art/wayout-banner.js','assets/art/ticket-office-data.js','js/world.js','js/film.js','js/traffic.js','js/run.js'];
   const defaults = {sound:true,volume:.65,quality:'auto',skin:1,density:.58,npcs:.65,events:.60};
   function read(key,fallback) {
@@ -177,11 +177,11 @@
     audio.unlock();
     try {
       await loadScripts();
-      await Promise.all([window.KGActors.ready,window.KGActors.runnerReady,window.KGActors.shopperReady,window.KGActors.metroReady,window.KGActors.busReady,window.KGSedan.ready,window.KGWorld.prepareSky()]);
+      await Promise.all([window.KGActors.ready,window.KGActors.runnerReady,window.KGActors.shopperReady,window.KGActors.metroReady,window.KGActors.busReady,window.KGSedan.ready,window.KGWorld.prepareSky(),audio.prepareCues()]);
       if(!engine) {
         setText('play-label','Подготовка карты…');
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-        engine=window.KGRun.create(el('game'),{onState:changeState,onStats:progress,onEvent:gameEvent},settings);
+        engine=window.KGRun.create(el('game'),{onState:changeState,onStats:progress,onEvent:gameEvent,onBusSound:audio.busSound},settings);
         window.kg=engine;
       }
       await engine.prepare(fraction=>setText('play-label','Карта · '+Math.floor(fraction*100)+'%'));

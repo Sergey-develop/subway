@@ -357,6 +357,7 @@
     }) : [];
 
     const city = worldModule.create(scene, {onEvent: emit});
+    const parkedBusPosition=new T.Vector3();
     const traffic = global.KGTraffic.create({T,actors,world:worldModule,scene,lanes:LANES});
     const speedStreaks=makeSpeedStreaks(T);
     scene.add(speedStreaks);
@@ -746,7 +747,6 @@
       const onVehicle=grounded && supportY-roadY>2.20;
       for (const e of live) {
         if (e.type !== 'ramp' && e.type !== 'bus') continue;
-        if (e.type === 'bus' && prev < e.s && position >= e.s) emit('busPass');
         if (Math.abs(position-e.s) > 4) continue;
         const deck = deckAt(e,position,px) + ground(e.s,LANES[e.lane]);
         if (deck > surface && py >= deck-(onVehicle ? .26 : .18)) surface = deck;
@@ -879,6 +879,11 @@
       const drift=s=>roadLine(s)-origin-(s-position)*slope;
       city.update(position,dt,clock);
       traffic.pose(position,clock,alpha);
+      let soundingBus=null, busPosition=null;
+      if (mode==='running' && callbacks.onBusSound && city.parkedBus?.parent?.parent) {
+        soundingBus=city.parkedBus;
+        busPosition=soundingBus.getWorldPosition(parkedBusPosition);
+      }
       shadowCount = 0;
       lightCount = 0;
       for(const car of traffic.cars){
@@ -904,6 +909,10 @@
           // Both ends of the bus platform share one tangent at their joint.
           const anchor=e.joint??e.s,grade=roadSlope(anchor)-slope;
           m.position.set(x+drift(anchor)+(e.s-anchor)*grade,base,position-e.s);
+          if (e.type==='bus' && (!busPosition || Math.abs(m.position.z)<Math.abs(busPosition.z))) {
+            soundingBus=e;
+            busPosition=m.position;
+          }
           if(!pickup(e)){
             m.rotation.y=(e.ramped?Math.PI:0)-Math.atan(grade);
             if(e.type==='ramp'||e.type==='bus')m.scale.z=Math.hypot(1,grade);
@@ -942,6 +951,10 @@
             putShadow(m.position.x,base,m.position.z,shape[0]*2.33,Math.max(0.82,shape[1]*2.35),x);
           }
         }
+      }
+      if (mode==='running' && callbacks.onBusSound) {
+        if (busPosition) callbacks.onBusSound(soundingBus,busPosition.x-px,busPosition.y+2.9-py-1.6,busPosition.z,stats.speed);
+        else callbacks.onBusSound(null);
       }
       const runAction = arrested ? 'caught' : !grounded ? 'jump' : slide>0 ? 'slide' : 'run';
       runner.position.set(px,py,0);

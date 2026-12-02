@@ -1817,7 +1817,7 @@
   }
   function makeBlock(index,m,actors) {
     const s=index*block,id=zone(s+.1).id,group=new T.Group(), b=new Batch(), slots=[];
-    let resident=null, beacon=null, above=null;
+    let resident=null, beacon=null, above=null, parkedBus=null;
     const forecourt=s===metro.entry-block;
     if(!forecourt&&id!=='metro')makeTerrain(b,m,s);
     const add=(role,x,pos,angle,action='look',rank=.3,footOffset=role.startsWith('station')?.008:.16)=>{
@@ -1884,7 +1884,8 @@
       if(index===7)garland(b,m,-11.2,5.25,-12.72,9.63);
       if(index===firstReturnBlock+1)garland(b,m,-10.9,5.55);
       if(index===0 && actors){
-        const bus=actors.obstacle('bus');bus.position.set(6.76,.15,-parkedBusDistance);bus.rotation.y=.035;group.add(bus);
+        parkedBus=actors.obstacle('bus');
+        parkedBus.position.set(6.76,.15,-parkedBusDistance);parkedBus.rotation.y=.035;group.add(parkedBus);
         const light=new T.Mesh(new T.SphereGeometry(.11,7,5),new T.MeshBasicMaterial({color:'#78afff',toneMapped:false}));
         light.position.set(6.7,3.05,-9.8);group.add(light);beacon=light;
       }
@@ -1901,7 +1902,7 @@
         node.castShadow=!node.material.transparent;node.receiveShadow=true;
       }
     });
-    return {s,index,group,slots,resident,beacon,above,turn:NaN};
+    return {s,index,group,slots,resident,beacon,above,parkedBus,turn:NaN};
   }
   function create(scene,callbacks={}) {
     const m=makeMaterials(), actors=global.KGActors || null;
@@ -2044,8 +2045,6 @@
           if(resident.node)releaseActor(resident);
         }
       }
-      const busAt = parkedBusDistance + Math.floor((distance-parkedBusDistance)/period)*period;
-      if (Number.isFinite(previous) && previous<busAt && busAt<=distance) callbacks.onEvent?.('busPass');
       previous=distance;
     }
     function reset(){
@@ -2056,7 +2055,7 @@
       for(const k of ['events','npcs'])if(Number.isFinite(next?.[k]))settings[k]=clamp(next[k],0,1);
     }
     update(0,0,0);
-    return {update,reset,setSettings,prepare,clubGain};
+    return {update,reset,setSettings,prepare,clubGain,parkedBus:blocks[0].parkedBus};
   }
   global.KGWorld={create,prepareSky,ground,zone,clubGain,underground,turnstileDistance,onEntryStairs,stationNight,entranceView,period,roadLine,roadSlope};
 })(window);

@@ -10,12 +10,10 @@ window.KGAudio = (() => {
   const leadLine = [220,0,261.63,0,196,0,164.81,0,220,0,293.66,261.63,196,0,0,0];
   const fadeIn=2, fadeOut=4, pauseFade=.15, resumeFade=.24, stopFade=1.2;
   let song=null;
-  const impact = new Audio('assets/audio/streljat.mp3');
+  const cueBuffers = {};
+  let cueLoading, sirenVoice, impactVoice, sirenPosition, sirenFilter, sirenDistance;
   let lastSirenAt = -Infinity;
   let lastImpactAt = -Infinity;
-  impact.preload = 'auto';
-  const siren = new Audio('assets/audio/paz-siren.wav');
-  siren.preload = 'auto';
   function gain(node, volume) {
     if (node && targets.get(node)!==volume) {
       node.gain.setTargetAtTime(volume,context.currentTime,.065);
@@ -28,8 +26,6 @@ window.KGAudio = (() => {
     const level = playing ? (performance.now() < duckUntil ? .19 : 1) : 0;
     gain(music,.38*level);
     gain(club,.74*level*proximity);
-    impact.volume = options.sound ? options.volume : 0;
-    siren.volume = impact.volume;
     if (clip) clip.volume = options.sound ? options.volume : 0;
   }
   function tone(dest,frequency,duration,at,level,wave='sine',endFrequency=frequency) {
@@ -77,6 +73,85 @@ window.KGAudio = (() => {
       }
       if (context.state === 'suspended') context.resume().catch(()=>{});
     } catch { /* Audio availability is independent of the run. */ }
+  }
+  function decodeCue(base64) {
+    const bytes=typeof Uint8Array.fromBase64==='function'
+      ? Uint8Array.fromBase64(base64)
+      : Uint8Array.from(atob(base64),c=>c.charCodeAt(0));
+    return context.decodeAudioData(bytes.buffer);
+  }
+  function prepareCues() {
+    if (!context || !window.KGShortCues) return;
+    if (!cueLoading) cueLoading=Promise.all(Object.entries(window.KGShortCues).map(async ([name,base64])=>{
+      try { cueBuffers[name]=await decodeCue(base64); } catch { /* Leave the cue silent if it cannot be decoded. */ }
+    }));
+    return cueLoading;
+  }
+  function playCue(buffer, output, level, attack, fade, limit=buffer.duration) {
+    const source=context.createBufferSource(), envelope=context.createGain();
+    const start=context.currentTime, duration=Math.min(limit,buffer.duration);
+    const end=start+duration, peak=start+Math.min(attack,duration/2);
+    const release=end-Math.min(fade,duration/2);
+    source.buffer=buffer;
+    source.connect(envelope).connect(output);
+    envelope.gain.setValueAtTime(0,start);
+    envelope.gain.linearRampToValueAtTime(level,peak);
+    envelope.gain.setValueAtTime(level,release);
+    envelope.gain.linearRampToValueAtTime(0,end);
+    source.onended=()=>{source.disconnect();envelope.disconnect();};
+    source.start(start,0,duration);
+    return {source,envelope,start,peak,release,end,level};
+  }
+  function releaseCue(voice) {
+    if (!voice || !context || context.currentTime>=voice.end) return;
+    const now=context.currentTime, param=voice.envelope.gain;
+    const level=voice.level*Math.min(1,(now-voice.start)/(voice.peak-voice.start),(voice.end-now)/(voice.end-voice.release));
+    const end=Math.min(now+.14,voice.end);
+    param.cancelScheduledValues(now);
+    param.setValueAtTime(level,now);
+    param.linearRampToValueAtTime(0,end);
+    voice.source.stop(end);
+  }
+  function busSound(bus,x,y,z,speed) {
+    if (!playing || !context || context.state!=='running' || !options.sound || !cueBuffers.siren) return;
+    const now=context.currentTime, active=sirenVoice && now<sirenVoice.end;
+    if (active && bus!==sirenVoice.bus) {
+      releaseCue(sirenVoice);
+      sirenVoice=null;
+      return;
+    }
+    const wallTime=performance.now();
+    if (!active && (!bus || z < -Math.max(3,speed*.38) || z > .75 || wallTime-lastSirenAt<60000)) return;
+    if (!sirenPosition) {
+      sirenPosition=context.createPanner();
+      sirenPosition.panningModel='HRTF';
+      sirenPosition.rolloffFactor=0;
+      sirenFilter=context.createBiquadFilter();
+      sirenFilter.type='lowpass';
+      sirenFilter.Q.value=.35;
+      sirenDistance=context.createGain();
+      sirenPosition.connect(sirenFilter).connect(sirenDistance).connect(fx);
+    }
+    const behind=Math.min(1,Math.max(0,z/8));
+    const distance=Math.hypot(x,y,z);
+    const level=(1-.30*behind)/(1+(distance/9)**2);
+    const cutoff=5800-3610*behind-Math.min(900,distance*24);
+    if (sirenPosition.positionX) {
+      for (const [param,value] of [[sirenPosition.positionX,x],[sirenPosition.positionY,y],[sirenPosition.positionZ,z]]) {
+        if (active) param.setTargetAtTime(value,now,.025);
+        else param.setValueAtTime(value,now);
+      }
+    } else sirenPosition.setPosition(x,y,z);
+    if (active) {
+      sirenFilter.frequency.setTargetAtTime(cutoff,now,.06);
+      sirenDistance.gain.setTargetAtTime(level,now,.055);
+    } else {
+      sirenFilter.frequency.setValueAtTime(cutoff,now);
+      sirenDistance.gain.setValueAtTime(level,now);
+      sirenVoice=playCue(cueBuffers.siren,sirenPosition,.30,.15,.68,2);
+      sirenVoice.bus=bus;
+      lastSirenAt=wallTime;
+    }
   }
   function stopClip() {
     clipSerial++;
@@ -160,10 +235,7 @@ window.KGAudio = (() => {
     const track=song={buffer:null,voice:null,offset:0,pausedAt:null,pauseTail:0};
     try {
       const url=window.KGDinastiya, base64=url.slice(url.indexOf(',')+1);
-      const bytes=typeof Uint8Array.fromBase64==='function'
-        ? Uint8Array.fromBase64(base64)
-        : Uint8Array.from(atob(base64),c=>c.charCodeAt(0));
-      const buffer=await context.decodeAudioData(bytes.buffer);
+      const buffer=await decodeCue(base64);
       if(song!==track)return;
       track.buffer=buffer;
       playSong(track);
@@ -189,18 +261,9 @@ window.KGAudio = (() => {
   }
   function event(name,data={}) {
     if (!context || !options.sound) return;
-    if (name==='busPass') {
-      const now = performance.now();
-      if (now - lastSirenAt < 60000) return;
-      lastSirenAt = now;
-      siren.currentTime = 0;
-      siren.play().catch(()=>{});
-      return;
-    }
-    if ((name==='hit' || name==='arrest') && performance.now()-lastImpactAt >= 60000) {
+    if ((name==='hit' || name==='arrest') && cueBuffers.impact && context.state==='running' && performance.now()-lastImpactAt >= 60000) {
       lastImpactAt = performance.now();
-      impact.currentTime = 0;
-      impact.play().catch(()=>{});
+      impactVoice=playCue(cueBuffers.impact,fx,.78,.015,.28);
     }
     if (name==='million'||name==='arrest') { special(name); return; }
     const now = context.currentTime;
@@ -227,9 +290,9 @@ window.KGAudio = (() => {
     if(playing&&song)playSong(song);
     if (playing && !wasPlaying) { next=context?context.currentTime+.02:0; if (clip?.paused) clip.play().catch(()=>{}); }
     if (name==='menu') { stopClip(); tick=0; proximity=0; }
-    if (name==='menu' || name==='paused') impact.pause();
+    if (name==='menu' || name==='paused') { releaseCue(impactVoice); impactVoice=null; }
     if (name==='paused' && clip) clip.pause();
-    if (!playing) { siren.pause(); clearSpeech(); }
+    if (!playing) { releaseCue(sirenVoice); sirenVoice=null; clearSpeech(); }
     volumes();
   }
   function configure(settings) {
@@ -237,5 +300,5 @@ window.KGAudio = (() => {
     if (!options.sound) clearSpeech();
     volumes();
   }
-  return {unlock,event,mode,configure,setClub(value){proximity=Math.min(1,Math.max(0,value||0));volumes();}};
+  return {unlock,prepareCues,busSound,event,mode,configure,setClub(value){proximity=Math.min(1,Math.max(0,value||0));volumes();}};
 })();
