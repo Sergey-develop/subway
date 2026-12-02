@@ -131,7 +131,7 @@
             vec3 flow=vec3(x*.054-phase*.021,y*.056-phase*.0038,s*.033+phase*.0035);
             vec3 wind=texture(fogVolume,flow).rgb-.5;
             float crown=1.56+.69*sin(s*.09+x*.32-phase*.23)+1.88*wind.g;
-            float level=(y-crown)/(1.02+.72*wind.b);
+            float level=(y-crown)/(1.23+.72*wind.b);
             float envelope=exp(-.74*level*level)*smoothstep(.055,.54,y)
               *(1.-smoothstep(3.55,4.80,y))*(1.-smoothstep(5.3,7.99,abs(x)));
             // Advect the *volume coordinates* through a winding shear layer.
@@ -150,9 +150,9 @@
             vec4 field=texture(fogVolume,q+vec3(wind.g*.27,wind.b*.30,wind.r*.15));
             vec4 detail=texture(fogVolume,2.1*q+.22*field.gbr+.14*wind);
             float mass=1.68*(field.r-.46)+1.05*(detail.r-.5)+.44*wind.g+.40*wind.r;
-            float bulk=smoothstep(-.21,.39,mass);
+            float bulk=smoothstep(-.29,.34,mass);
             float bank=smoothstep(-.58,.65,cos(.38*s+.96*sin(s*.11)+.13*x+.56*wind.b));
-            opacity=envelope*(.018+(.14+.34*bank)*bulk)*vaporKind.x;
+            opacity=envelope*(.048+(.23+.39*bank)*bulk)*vaporKind.x;
             light=clamp(.31+.37*field.a+.27*(detail.a-.5)+.17*level+.21*wind.g,0.,1.);
             backlight=.12+.21*smoothstep(-.58,.65,sin(s*.15-phase*.09)-x*.05);
           }else{
@@ -176,7 +176,7 @@
           vec3 cool=mix(vec3(.135,.142,.185),vec3(.55,.57,.65),light);
           vec3 dusk=mix(vec3(.235,.191,.211),vec3(.77,.65,.59),light);
           vec3 vapor=mix(cool,dusk,backlight);
-          vapor+=vec3(.72,.40,.16)*headlights;
+          vapor+=vec3(.79,.48,.23)*headlights;
           gl_FragColor=vec4(vapor,min(opacity,.77));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -243,7 +243,7 @@
     const cars=Array.from({length:3},()=>{
       const model=actors.obstacle('car');model.add(lightPair.clone());root.add(model);model.visible=false;
       global.KGSedan.spin(model,0);
-      return {model,active:false,s:0,previousS:0,lane:1,velocity:0,hit:false};
+      return {model,type:'car',active:false,s:0,previousS:0,lane:1,velocity:0,cruiseSpeed:0,hit:false,topContact:false};
     });
     const smoker=actors.person('passenger',2),joints=smoker.userData.joints;
     smoker.name='Прохожий с HQD';root.add(smoker);
@@ -260,7 +260,7 @@
       for(const car of cars){car.active=false;car.hit=false;car.model.visible=false;}
       smoker.visible=false;mistBank.mesh.visible=false;
     }
-    function step(dt,position,speed){
+    function step(dt,position,speed,riddenCar){
       const course=Math.floor(position/world.period),p=position-course*world.period;
       if(course!==lap){lap=course;offset=course*world.period;rowIndex=0;triggered=false;}
       let began=false;
@@ -274,6 +274,8 @@
       }
       density=age>=0?smooth(age/1.35)*smooth((duration-age)/2.1):0;
       for(const car of cars)if(car.active){
+        const target=car===riddenCar?1.35:car.cruiseSpeed;
+        car.velocity+=(target-car.velocity)*(-Math.expm1(-(car===riddenCar?19:3)*dt));
         car.previousS=car.s;car.s-=car.velocity*dt;
         if(car.s<position-9)car.active=false;
       }
@@ -286,7 +288,7 @@
         const velocity=8.5+Math.min(speed,14)*.30;
         for(let i=1;i<row.length;i++){
           const car=cars.find(item=>!item.active);if(!car)break;
-          car.active=true;car.hit=false;car.velocity=velocity;car.lane=laneAt(row,i,lap);
+          car.active=true;car.hit=false;car.topContact=false;car.velocity=car.cruiseSpeed=velocity;car.lane=laneAt(row,i,lap);
           car.s=offset+row[0]+remaining/speed*velocity;car.previousS=car.s;
         }
       }
@@ -331,7 +333,7 @@
         for(let k=11;k>=0;k--){
           const s=(first+k)*spacing,delta=s-position;
           if(jet&&remain>delta)emitJet();
-          const depth=smooth((delta+1.5)/10)*smooth((55-delta)/8);
+          const depth=smooth((delta+2.8)/10)*smooth((55-delta)/8);
           if(depth<.003)continue;
           const road=world.ground(s,0);
           // At full pace the runner can reach the station before the vapour clears.

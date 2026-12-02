@@ -5,6 +5,10 @@
   const left=-5.68, right=4.62, lintel=14.08;
   const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
   const soffit=r=>Math.max(-3.10,-.62-.37*Math.max(0,r-lintel));
+  function ceiling(s,metro){
+    const r=Math.min(s-metro.entry,metro.exit-s);
+    return r<lintel ? Infinity : soffit(r);
+  }
   function height(s,metro){
     const r=Math.min(s-metro.entry,metro.exit-s);
     return -metro.depth/3*flights.reduce((drops,start)=>drops+clamp((r-start)/run,0,1),0);
@@ -324,5 +328,5 @@
       }
     }
   }
-  global.KGEntrance={dress,height};
+  global.KGEntrance={dress,height,ceiling};
 })(window);

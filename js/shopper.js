@@ -3,6 +3,7 @@
   const T = window.THREE;
   const actors = window.KGActors;
   let template;
+  const strideLength=1.28;
   const raw = Uint8Array.from(atob(window.KGShopperGLB), c => c.charCodeAt(0));
   delete window.KGShopperGLB;
   actors.shopperReady = new T.GLTFLoader().parseAsync(raw.buffer, '').then(bundle => {
@@ -47,12 +48,12 @@
     holder.add(model);
     holder.userData.role = 'walkingShopper';
     holder.userData.variant = variant;
-    holder.userData.walk = t => {
-      const phase = t * 4.7 + variant * .7;
+    holder.userData.walk = distance => {
+      const phase = distance * Math.PI * 2 / strideLength;
       legs.forEach((leg, i) => {
         const p = phase + i * Math.PI;
-        const thigh = .28 * Math.sin(p);
-        const bend = .08 + .48 * Math.max(0, Math.cos(p));
+        const thigh = .34 * Math.sin(p);
+        const bend = .07 + .57 * Math.max(0, Math.cos(p));
         leg.thigh(thigh - leg.thighRest);
         leg.knee(leg.thighRest - leg.shinRest - bend);
         leg.foot(leg.shinRest - thigh + bend + .12 * Math.sin(p));

@@ -17,6 +17,8 @@
   const RAMP_LENGTH = 7.2;
   const GRAVITY = 22;
   const JUMP_SPEED = 8.15, HOOF_JUMP_SPEED = 12.35;
+  const carRoofProfile=[[-2.15,.72],[-1.60,.79],[-1.25,1.02],[-.83,1.32],[-.49,1.45],
+    [-.10,1.46],[.40,1.46],[.76,1.41],[1.00,1.34],[1.24,1.16],[1.48,.93],[2.15,.84]];
   const BUFF_SECONDS = Object.freeze({magnet:12,hooves:16,double:14});
   const BUFF_ORDER = ['magnet','double','hooves'];
   const pickupTypes = ['coin','energy',...BUFF_ORDER];
@@ -246,11 +248,21 @@
 
   function deckAt(e, distance, x) {
     const side=x-LANES[e.lane];
-    if (Math.abs(side) > (e.type === 'ramp' ? busDeck.width/2 : 1.04)) return -Infinity;
+    if (Math.abs(side) > (e.type === 'ramp' ? busDeck.width/2 : e.type==='car' ? .86 : 1.04)) return -Infinity;
     const local = distance - e.s;
     if (e.type === 'ramp' && Math.abs(local) <= RAMP_LENGTH/2) return busDeck.rampHeight(local+RAMP_LENGTH/2);
     if (e.type === 'bus' && Math.abs(local) <= BUS_LENGTH/2) return busDeck.roofHeight(local,side);
+    if (e.type === 'car' && Math.abs(local) <= shapes.car[1]) return carTop(local,side);
     return -Infinity;
+  }
+  function carTop(local,side) {
+    let height=carRoofProfile[0][1];
+    for(let i=1;i<carRoofProfile.length;i++){
+      const [from,y0]=carRoofProfile[i-1],[to,y1]=carRoofProfile[i];
+      height=mix(y0,y1,clamp((local-from)/(to-from),0,1));
+      if(local<=to)break;
+    }
+    return height-.07*smooth(clamp((Math.abs(side)-.46)/.46,0,1));
   }
 
   function blocked(type, feetAbove, slide) {
@@ -413,7 +425,7 @@
     let speedFov=0, cameraBank=0, landingSpeed=0, landingDepth=0, landingAt=-Infinity;
     let stride=0,renderDistance=0;
     const previousStep={distance:0,x:0,y:0,time:0,stride:0};
-    let launchSpeed=JUMP_SPEED, trafficFall=false, fallSide=1, roofRide=null;
+    let launchSpeed=JUMP_SPEED, trafficFall=false, fallSide=1, deckSupport=null, carSlow=0;
 
     let pixelRatio = 1, qualityBad = 0, qualityGood = 0, dtCarry = 0, lastFrame = 0, raf = 0;
     let width = 0, height = 0, narrow = 0;
@@ -615,7 +627,7 @@
       combo = cameraHit = caughtTime = cameraX = cameraFacing = lastStats = actionBuffer = 0;
       arrestCatcher=null;
       speedFov=cameraBank=landingSpeed=landingDepth=0;landingAt=-Infinity;
-      launchSpeed=JUMP_SPEED;trafficFall=false;roofRide=null;traffic.reset();
+      launchSpeed=JUMP_SPEED;trafficFall=false;deckSupport=null;carSlow=0;traffic.reset();
       chaseDepth = mix(2.6,1.8,narrow); underground = 0;
       for(const path of pursuitPaths)Object.assign(path,{bus:null,lift:0,fall:0});
       lane = 1;
@@ -661,9 +673,11 @@
     }
     function jump() {
       slide = 0;
-      launchSpeed=stats.buffs.hooves>0?HOOF_JUMP_SPEED:JUMP_SPEED;
+      const boosted=stats.buffs.hooves>0&&!worldModule.onEntryStairs?.(position);
+      launchSpeed=boosted?HOOF_JUMP_SPEED:JUMP_SPEED;
       vy = launchSpeed;
       grounded = false;
+      deckSupport = null;
       actionBuffer = 0;
       emit('jump');
     }
@@ -727,13 +741,16 @@
       if (mode !== 'running') return;
       rememberPose();
       clock += dt;
-      const speed=speedAt(position);
+      const targetSpeed=speedAt(position);
+      const onCar=grounded&&deckSupport?.type==='car';
+      carSlow=approach(carSlow,onCar?1:0,onCar?16:4,dt);
+      const speed=mix(targetSpeed,Math.min(5.4,targetSpeed*.54),carSlow);
       stats.speed = speed;
-      const pace=(speed-START_SPEED)/(MAX_SPEED-START_SPEED);
+      const pace=clamp((speed-START_SPEED)/(MAX_SPEED-START_SPEED),0,1);
       stride+=dt*mix(.85,1.04,smooth(pace));
       const prev = position;
       position += speed*dt;
-      if(traffic.step(dt,position,speed))emit('smoke');
+      if(traffic.step(dt,position,speed,onCar?deckSupport:null))emit('smoke');
       px = approach(px,LANES[lane],13,dt);
       for(const type of BUFF_ORDER)stats.buffs[type]=Math.max(0,stats.buffs[type]-dt);
       heat = Math.max(0,heat - dt*0.075);
@@ -744,20 +761,35 @@
       actionBuffer = Math.max(0,actionBuffer-dt);
       const roadY = ground(position,px);
       let surface = roadY;
-      const onVehicle=grounded && supportY-roadY>2.20;
+      let nextDeck=null;
+      const checkDeck=e=>{
+        const x=LANES[e.lane];
+        const deck=deckAt(e,position,px)+ground(e.type==='car'?position:e.s,x);
+        const allowance=grounded&&deckSupport===e ? .32 : vy<=0 ? .11 : 0;
+        if(deck>surface&&py>=deck-allowance){
+          surface=deck;nextDeck=e;
+        }
+      };
       for (const e of live) {
-        if (e.type !== 'ramp' && e.type !== 'bus') continue;
-        if (Math.abs(position-e.s) > 4) continue;
-        const deck = deckAt(e,position,px) + ground(e.s,LANES[e.lane]);
-        if (deck > surface && py >= deck-(onVehicle ? .26 : .18)) surface = deck;
+        if (Math.abs(position-e.s)<=4 && (e.type==='ramp'||e.type==='bus'||e.type==='car'))checkDeck(e);
       }
+      for (const car of traffic.cars)if(car.active&&Math.abs(position-car.s)<=shapes.car[1])checkDeck(car);
       // Small road steps are walkable. A roof edge or raised park edge is a drop.
-      if (grounded && supportY - surface > (onVehicle ? .26 : .20)) grounded = false;
+      if (grounded && supportY - surface > (deckSupport && nextDeck ? .34 : .20)) grounded = false;
       if (!grounded) {
         vy -= GRAVITY*dt;
         py += vy*dt;
+        const headroom=(worldModule.ceiling?.(position)??Infinity)-BODY_H-.13;
+        if(py>headroom){
+          py=Math.max(surface,headroom);
+          vy=Math.min(0,vy);
+        }
       }
-      if (grounded || py <= surface) { grounded = true; py = surface; vy = 0; }
+      if (grounded || py <= surface+(nextDeck&&vy<=0?.11:0)) {
+        grounded = true; py = surface; vy = 0;
+        if(nextDeck?.type==='car'||nextDeck?.type==='bus')nextDeck.topContact=true;
+      }
+      deckSupport=grounded?nextDeck:null;
       supportY = surface;
       if (grounded && actionBuffer > 0) jump();
       stats.multiplier = (Math.min(5,1 + Math.floor(combo/12)) + (boost>0 ? 1 : 0))*(stats.buffs.double>0?2:1);
@@ -791,7 +823,8 @@
         }
         const shape = shapes[e.type];
         if (!shape) continue;
-        if (dx < shape[0]+0.22 && Math.abs(dz)<shape[1]+0.16 && blocked(e.type,feet,slide > 0)) {
+        const hitsCar=e.type==='car'&&feet<carTop(dz,dx)-.08&&feet+BODY_H>.12;
+        if (!e.topContact && dx < shape[0]+0.22 && Math.abs(dz)<shape[1]+0.16 && (e.type==='car'?hitsCar:blocked(e.type,feet,slide > 0))) {
           const onRoof=e.ramped && dx<=1.05 && feet>=busDeck.roofHeight(dz,dx)-.15;
           if (!onRoof) collide(e);
           if (mode !== 'running') break;
@@ -807,20 +840,15 @@
       }
       if (mode !== 'running') return;
       for(const car of traffic.cars){
-        if(!car.active||car.hit||Math.abs(position-car.s)>shapes.car[1]+.20)continue;
+        if(!car.active||car.hit||car.topContact||Math.abs(position-car.s)>shapes.car[1]+.15)continue;
         const x=LANES[car.lane];
-        if(Math.abs(x-px)>shapes.car[0]+.20)continue;
-        // The bumper and bonnet pass underneath before a short jump meets the cabin.
-        const localZ=car.s-position;
-        const cabin=1-smooth(clamp((Math.abs(localZ+.12)-.78)/.56,0,1));
-        const road=ground(car.s,x),bodyTop=road+.93+.50*cabin;
-        if(py>bodyTop+.085 && (launchSpeed===HOOF_JUMP_SPEED||cabin<.98))continue;
+        const side=Math.abs(x-px);
+        if(side>shapes.car[0]+.15)continue;
+        const bodyTop=ground(position,x)+carTop(position-car.s,side);
+        if(py>=bodyTop-.08)continue;
         car.hit=true;
         if(invincible>0)continue;
         trafficFall=true;fallSide=px<x?-1:1;
-        if(!grounded&&py>=road+1.17){
-          roofRide={car,start:car.s};py=road+1.43;vy=0;
-        }
         emit('hit',{type:'trafficCar'});
         arrest();return;
       }
@@ -993,7 +1021,6 @@
         runner.rotation.x=-.65*tumble;
         runner.position.y+=.23*Math.sin(Math.PI*tumble);
         runner.position.x+=fallSide*.74*tumble;
-        if(roofRide)runner.position.z=clamp(roofRide.start-roofRide.car.s,0,1.65);
       }
       putShadow(px,supportY,0,1.05,1.0);
       const openAir=smooth(clamp((road+2)/2,0,1));
@@ -1075,9 +1102,9 @@
       underground = approach(underground,targetDark,3.5,dt);
       if(scene.fog?.color){
         const haze=traffic.smoke*mix(1,.36,underground);
-        scene.fog.color.copy(sunsetFog).lerp(tunnelFog,underground).lerp(vaporHaze,.33*haze);
-        scene.fog.near=mix(32,23,underground)-7*haze;
-        scene.fog.far=mix(127,90,underground)-25*haze;
+        scene.fog.color.copy(sunsetFog).lerp(tunnelFog,underground).lerp(vaporHaze,.51*haze);
+        scene.fog.near=mix(32,23,underground)-11*haze;
+        scene.fog.far=mix(127,90,underground)-35*haze;
       }
       if(scene.background?.isColor)scene.background.copy(sunsetSky).lerp(tunnelSky,underground);
       hemi.color?.copy(skyLight).lerp(hallLight,underground);
@@ -1154,8 +1181,7 @@
       } else {
         clock += dt; caughtTime += dt;
         if(trafficFall)traffic.step(dt,position,stats.speed);
-        if(roofRide && caughtTime<.15)py=ground(roofRide.car.s,LANES[roofRide.car.lane])+1.43;
-        else if (py>supportY) { vy-=GRAVITY*dt; py=Math.max(supportY,py+vy*dt); }
+        if (py>supportY) { vy-=GRAVITY*dt; py=Math.max(supportY,py+vy*dt); }
         if (caughtTime >= 1.48 && (!arrestCatcher || clock-arrestCatcher.diveAt>=METRO_DIVE_TIME)) {
           poseScene(dt); drawFrame(); change('results'); return;
         }

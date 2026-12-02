@@ -35,6 +35,11 @@
     }
     return 0;
   }
+  function ceiling(s) {
+    const p=phase(s);
+    if(p>=metro.lower&&p<metro.upper)return -metro.depth+stationDimensions(p).height;
+    return global.KGEntrance.ceiling(p,metro);
+  }
   function clubGain(s) {
     const d = Math.abs(phase(s)-112);
     const v = 1-clamp((d-2)/31,0,1);
@@ -457,9 +462,9 @@
       }
     }
   }
-  function facade(b,m,side,x,z,index,scale=1) {
+  function facade(b,m,side,x,z,index,scale=1,y=.12) {
     const walls=['#ae8779','#c4a78b','#aba1a0','#b17e75','#b9ac97','#a68c85'];
-    const h=(8.6+(index%3)*1.12)*scale,w=15.85,y=.12, roof='#555461',stone='#cbbaa4';
+    const h=(8.6+(index%3)*1.12)*scale,w=15.85,roof='#555461',stone='#cbbaa4';
     const face=side*x;
     b.box(m.solid,face+side*2.7,y+h/2,z,5.4,h,w,walls[index%6]);
     sideQuad(b,m.facades[index%6],side,face-side*.017,z,y,w,h,'#ffffff');
@@ -480,12 +485,12 @@
       const zz=z-4+i*8;
       b.box(m.solid,face+side*2.4,y+h+1.58,zz,.52,1.48,.67,'#856d70');
       b.box(m.solid,face+side*2.4,y+h+2.3,zz,.69,.15,.86,'#605964');
-      b.box(m.solid,face-side*.12,h*.52,zz+3.46,.126,h,.126,'#857b78');
+      b.box(m.solid,face-side*.12,y+h*.52,zz+3.46,.126,h,.126,'#857b78');
     }
-    for(const zz of [z-7.75,z+7.75])b.box(m.solid,face-side*.08,h*.52,zz,.18,h*.98,.29,stone);
+    for(const zz of [z-7.75,z+7.75])b.box(m.solid,face-side*.08,y+h*.52,zz,.18,h*.98,.29,stone);
     if(index%2===0){
       for(let k=0;k<2;k++){
-        const zz=z-4+k*8, ay=.12+h*.34;
+        const zz=z-4+k*8, ay=y+h*.34;
         b.quad(m.solid,[face,ay,zz-2.34,face,ay,zz+2.34,face-side*1.03,ay-.33,zz+2.34,face-side*1.03,ay-.33,zz-2.34],index===0?'#6c685b':'#685f64');
         b.box(m.solid,face-side*1.02,ay-.39,zz,.07,.17,4.69,index===0?'#817b64':'#584f58');
       }
@@ -929,7 +934,14 @@
         const outer=sample(at,4),next=sample(at+1,4),u=[side*53,Math.max(1.1,outer[1]-.42),-at],v=[side*53,Math.max(1.1,next[1]-.42),-at-1];
         b.quad(p.grass,[...outer,...u,...v,...next],'#c5c6a9',[0,at/4,8,at/4,8,(at+1)/4,0,(at+1)/4]);
       }
-      if((index+side+2)%3!==0)parkCourtyard(b,m,side,index);
+      const frontage=18.9+(side<0?.85:0)+(index%3)*.65;
+      if(index===9)parkCourtyard(b,m,side,index);
+      else {
+        const floor=sample(8,3)[1]+.07;
+        facade(b,m,side,frontage,-8,(index+(side>0?4:1))%6,.88+(index%3)*.07,floor);
+        b.box(p.stone,side*(frontage+2.7),(floor+.14)/2,-8,5.48,floor-.13,15.88,'#9b9088');
+        if(index===12||index===13)parkCourtyard(b,m,side,index);
+      }
       for(let k=0;k<3;k++){
         const xx=side*(21.1+((k+index+side)%3)*4.5),zz=-2.3-k*5.31;
         const kind=(k+index+side)%2;
@@ -937,7 +949,7 @@
       }
       const rand=rng((index+50)*23+side);
       for(let i=0;i<(index===9?2:4);i++){
-        const z=-(1.4+i*3.7+rand()*1.25),x=side*(11.2+rand()*7.8);
+        const z=-(1.4+i*3.7+rand()*1.25),x=side*(10.7+rand()*Math.min(7.7,frontage-13.35));
         if(index===9&&(Math.abs(x)<14||(side===1&&x<17.5&&-z>=4&&-z<=13)))continue;
         if(index===11 && side===-1 && -z>=1.5 && -z<=13.5 && x>-13)continue;
         const samples=Array.from({length:5},(_,k)=>sample(-z,k));
@@ -946,6 +958,14 @@
         const mix=clamp((x-near[0])/(far[0]-near[0]||1),0,1),y=near[1]+(far[1]-near[1])*mix-.02;
         const kind=(index+i+(side<0?1:0))%6, species=kind===4?2:kind%2;
         landscapeTree(b,m,x,y,z,(species===2?4.65:6.35)+rand()*3.35,species,(side+3)*797+index*17+i);
+      }
+      if(index>=11 && !(index===11 && side===-1)){
+        for(let i=0;i<6;i++){
+          const at=4.8+i*1.04,edge=sample(at,0),x=edge[0]+side*.34,y=edge[1]+.03,z=edge[2];
+          const r=.49+rand()*.10,h=.54+rand()*.25;
+          b.quad(m.leaf,[x-r,y,z,x+r,y,z,x+r,y+h,z,x-r,y+h,z],'#adb683');
+          b.quad(m.leaf,[x,y,z-r,x,y,z+r,x,y+h,z+r,x,y+h,z-r],'#a2ac78');
+        }
       }
       if(index!==9 && !(index===11 && side===-1)){
         const z=-9.4+side, x=side*(8.03+rand());
@@ -1904,6 +1924,26 @@
     });
     return {s,index,group,slots,resident,beacon,above,parkedBus,turn:NaN};
   }
+  function walkShopper(slot,chunkStart,time,actors){
+    const side=Math.sign(slot.x),straight=5.1,radius=.41,turn=Math.PI*radius;
+    const distance=time*(1.16+.065*slot.variant)+slot.at*.31;
+    const progress=distance%(2*(straight+turn));
+    const out=progress>=straight+turn;
+    const along=progress-(out?straight+turn:0),dir=out?1:-1;
+    let x=slot.x+(out?side*radius*2:0),z=slot.z-dir*straight/2;
+    let dx=0,dz=dir;
+    if(along<straight)z+=dir*along;
+    else {
+      const angle=(along-straight)/radius;
+      x-=dir*side*radius*(1-Math.cos(angle));
+      z+=dir*(straight+radius*Math.sin(angle));
+      dx=-dir*side*Math.sin(angle);dz=dir*Math.cos(angle);
+    }
+    const at=chunkStart-z;
+    slot.node.position.set(x+roadLine(at)-roadLine(chunkStart),ground(at,x)+slot.footOffset,z);
+    slot.node.rotation.y=Math.atan2(-dx,-dz)-Math.atan(roadSlope(at));
+    actors.pose(slot.node,distance,'walk',1);
+  }
   function create(scene,callbacks={}) {
     const m=makeMaterials(), actors=global.KGActors || null;
     m.posters=new T.MeshLambertMaterial({map:posterTexture(),side:T.DoubleSide,vertexColors:true});
@@ -2017,6 +2057,10 @@
             continue;
           }
           if(!slot.node)attachActor(slot,chunk.group);
+          if(slot.role==='walkingShopper'){
+            walkShopper(slot,chunk.s,time,actors);
+            continue;
+          }
           const eventStrength=settings.events>slot.rank?.5+.5*clamp((rel+15)/14,0,1):0;
           const walk=slot.action==='exit'?clamp((rel+17)/14,0,1)*eventStrength*1.25:0;
           const strolling=slot.action==='stroll';
@@ -2057,5 +2101,5 @@
     update(0,0,0);
     return {update,reset,setSettings,prepare,clubGain,parkedBus:blocks[0].parkedBus};
   }
-  global.KGWorld={create,prepareSky,ground,zone,clubGain,underground,turnstileDistance,onEntryStairs,stationNight,entranceView,period,roadLine,roadSlope};
+  global.KGWorld={create,prepareSky,ground,ceiling,zone,clubGain,underground,turnstileDistance,onEntryStairs,stationNight,entranceView,period,roadLine,roadSlope};
 })(window);
