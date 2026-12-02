@@ -1042,6 +1042,44 @@
     }
   }
 
+  function parkExitCourtyards(b,m,s) {
+    // Close the view beyond the two park terraces where the street narrows.
+    // These are transverse courtyard wings, with paved ground behind the park.
+    for (const side of [-1,1]) {
+      const west=side<0;
+      const inner=west?11.8:15.36, outer=west?35.6:38.2;
+      const front=west?-2.65:-.80, back=-13.6;
+      const width=outer-inner, depth=front-back, center=side*(inner+outer)/2;
+      const base=.16, height=west?7.2:9.1, eave=base+height;
+      const walls=west?'#967c73':'#b29a8c', stone=west?'#b8a393':'#c6af9b';
+      const roof=west?'#53535f':'#69606a', clad=m.facades[west?3:2];
+      b.box(m.solid,center,base+height/2,(front+back)/2,width,height,depth,walls);
+      const [x0,x1]=west?[-outer,-inner]:[inner,outer];
+      const face=front+.016;
+      b.quad(clad,[x0,base,face,x1,base,face,x1,eave,face,x0,eave,face],'#daced0');
+      const edge=side*outer+.015*side;
+      b.quad(clad,[edge,base,back,edge,base,front,edge,eave,front,edge,eave,back],
+        '#c8b9b8',[0,0,.49,0,.49,1,0,1]);
+      b.box(m.solid,center,eave-.07,(front+back)/2,width+.28,.20,depth+.30,stone);
+      const ridge=(front+back)/2, top=eave+1.50, near=front+.22, far=back-.22;
+      b.quad(m.solid,[x0-.18,eave,near,x1+.18,eave,near,x1-.8,top,ridge,x0+.8,top,ridge],roof);
+      b.quad(m.solid,[x1+.18,eave,far,x0-.18,eave,far,x0+.8,top,ridge,x1-.8,top,ridge],roof);
+      b.quad(m.solid,[x0-.18,eave,far,x0-.18,eave,near,x0+.8,top,ridge,x0+.8,top,ridge],roof);
+      b.quad(m.solid,[x1+.18,eave,near,x1+.18,eave,far,x1-.8,top,ridge,x1-.8,top,ridge],roof);
+      for (const x of [center-5.3,center+5.7]) {
+        b.box(m.solid,x,top+.18,ridge-.26,.70,1.30,.88,walls);
+        b.box(m.solid,x,top+.86,ridge-.26,.84,.13,1.02,roof);
+      }
+      const nearEdge=side*(west?10.3:15.2),farEdge=side*(outer+3.4),end=-16;
+      b.quad(m.streetPavers,[nearEdge,.158,0,farEdge,.158,0,farEdge,.158,end,nearEdge,.158,end],
+        '#c9bdaf',[nearEdge/3.1,s/3.1,farEdge/3.1,s/3.1,farEdge/3.1,(s-end)/3.1,nearEdge/3.1,(s-end)/3.1]);
+      if (west) {
+        const wallEnd=side*(inner+1.2),z=front+.39;
+        b.box(m.solid,(nearEdge+wallEnd)/2,1.18,z,Math.abs(wallEnd-nearEdge),2.04,.38,'#9b7466');
+        b.box(m.solid,(nearEdge+wallEnd)/2,2.24,z,Math.abs(wallEnd-nearEdge)+.12,.12,.51,stone);
+      }
+    }
+  }
   function wallSection(b,m,index) {
     const p=landscapeSurfaces(m), x=-6.93,back=x-3.68,eave=6.47,subBase=.15,s=index*16;
     // The sightline through the gates looks diagonally along the next stretch of park.
@@ -1870,7 +1908,10 @@
           global.KGStreetLife.pokrovka({T,b,m,index,s,group,ground});
           if(index===7)add('worker',7.9,12.25,1.48,'exit',.18);
         }else{
-          if(id==='wall')wallSection(b,m,index);
+          if(id==='wall'){
+            wallSection(b,m,index);
+            if(index===14)parkExitCourtyards(b,m,s);
+          }
           else facade(b,m,-1,9.18+(index%3)*.52,-8,(index+1)%6);
           if(index===firstReturnBlock)global.KGOffice.build(T,b,m);
           else facade(b,m,1,10.15+(index%2)*.7,-8,(index+4)%6);
