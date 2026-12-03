@@ -425,20 +425,20 @@
     renderer.toneMappingExposure = 1.0;
     const film=global.KGFilm?.create(T,renderer);
     const scene = new T.Scene();
-    const sunsetFog=new T.Color(0xb6b8b5), tunnelFog=new T.Color(0x333044);
+    const sunsetFog=new T.Color(0xa17791), tunnelFog=new T.Color(0x333044);
     const vaporHaze=new T.Color(0xaa9aa1);
-    const sunsetSky=new T.Color(0x9aaab7), tunnelSky=new T.Color(0x292738);
-    const skyLight=new T.Color(0xe5edfa), hallLight=new T.Color(0xa8adc7);
-    const bounce=new T.Color(0xb7afa2), hallBounce=new T.Color(0x72657c);
-    const streetSun=new T.Color(0xffedcf), hallSun=new T.Color(0xbccae4);
-    const streetRim=new T.Color(0xe7edf5), hallRim=new T.Color(0xcac7ed);
+    const sunsetSky=new T.Color(0x9a758f), tunnelSky=new T.Color(0x292738);
+    const skyLight=new T.Color(0xb9a4e3), hallLight=new T.Color(0xa8adc7);
+    const bounce=new T.Color(0x846382), hallBounce=new T.Color(0x72657c);
+    const streetSun=new T.Color(0xffad8b), hallSun=new T.Color(0xbccae4);
+    const streetRim=new T.Color(0xc8b7ef), hallRim=new T.Color(0xcac7ed);
     scene.background = sunsetSky.clone();
-    scene.fog = new T.Fog(sunsetFog, 32, 127);
+    scene.fog = new T.Fog(sunsetFog, 40, 127);
     const camera = new T.PerspectiveCamera(57, 1, 0.12, 145);
-    const hemi = new T.HemisphereLight(skyLight, bounce, 1.12);
-    const sun = new T.DirectionalLight(streetSun, 1.60);
-    sun.position.set(-18, 28, -32);
-    const rim = new T.DirectionalLight(streetRim, .90);
+    const hemi = new T.HemisphereLight(skyLight, bounce, 1.16);
+    const sun = new T.DirectionalLight(streetSun, 1.48);
+    sun.position.set(-18, 12, -32);
+    const rim = new T.DirectionalLight(streetRim, .82);
     rim.position.set(6, 6, 7);
     scene.add(hemi, sun, rim);
     let lastShadow=-Infinity;
@@ -1262,18 +1262,18 @@
       if(scene.fog?.color){
         const haze=traffic.smoke*mix(1,.36,underground);
         scene.fog.color.copy(sunsetFog).lerp(tunnelFog,underground).lerp(vaporHaze,.51*haze);
-        scene.fog.near=mix(51,23,underground)-11*haze;
+        scene.fog.near=mix(40,23,underground)-11*haze;
         scene.fog.far=mix(127,90,underground)-35*haze;
       }
       if(scene.background?.isColor)scene.background.copy(sunsetSky).lerp(tunnelSky,underground);
       hemi.color?.copy(skyLight).lerp(hallLight,underground);
       hemi.groundColor?.copy(bounce).lerp(hallBounce,underground);
-      sun.position.set(-18,mix(28,24,underground),mix(-32,-8,underground));
+      sun.position.set(-18,mix(12,24,underground),mix(-32,-8,underground));
       sun.color?.copy(streetSun).lerp(hallSun,underground);
       rim.color?.copy(streetRim).lerp(hallRim,underground);
-      sun.intensity=mix(2.05,.39,underground);
-      rim.intensity=.52;
-      hemi.intensity=mix(1.70,.60,underground);
+      sun.intensity=mix(1.48,.39,underground);
+      rim.intensity=mix(.82,.52,underground);
+      hemi.intensity=mix(1.16,.60,underground);
       if(sun.castShadow&&sun.shadow){
         sun.shadow.intensity=.64*(1-underground);
         if(sun.shadow.intensity>.015&&(clock<lastShadow||clock-lastShadow>=(cfg.quality==='auto'?1/15:1/25))){
