@@ -1,0 +1,230 @@
+/* The menu, its two sections and the end of the run share one printed photograph. */
+#veil.poster-page {
+  --page-paper: #f1e7d2;
+  --page-yellow: #ffda18;
+  padding: 0;
+  overflow: hidden;
+  background: #100f0e;
+  backdrop-filter: none;
+}
+.poster-page #panel {
+  position: relative;
+  isolation: isolate;
+  color-scheme: dark;
+  width: min(100%, 177.69vh);
+  width: min(100%, 177.69dvh);
+  height: min(100%, 56.28vw);
+  max-height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: #141311;
+  color: var(--page-paper);
+  animation: none;
+}
+.poster-page #panel::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, transparent 17%, #12110f65 39%, #12110f8c 46%, transparent 62%),
+    url("assets/art/graffiti-base.webp") center / 100% 100% no-repeat;
+}
+.poster-page #panel::after { display: none; }
+.poster-page .panel-scroll {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #928876 #171511;
+  padding: max(24px, 3.2vh, env(safe-area-inset-top)) 0 max(24px, 3.2vh, env(safe-area-inset-bottom)) max(5%, env(safe-area-inset-left));
+}
+.poster-page .panel-column {
+  width: min(45%, 570px);
+  flex: none;
+  margin-block: auto;
+}
+.poster-page #panel .close {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  z-index: 2;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(14px, env(safe-area-inset-right));
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  color: var(--page-paper);
+  border: 0;
+  border-radius: 0;
+  background: url("assets/art/hud-pause.webp") center / 100% 100% no-repeat;
+}
+.poster-page #panel .close:hover { color: var(--page-yellow); }
+.poster-page #panel .close svg { width: 23px; height: 23px; }
+.poster-page #panel :is(button,input,select):focus-visible {
+  outline: 2px dashed var(--page-yellow);
+  outline-offset: 3px;
+}
+.poster-page #panel h2 {
+  display: block;
+  position: relative;
+  max-width: 100%;
+  margin: 0 0 clamp(16px, 2.4vh, 32px);
+  padding: 0;
+  transform: none;
+  isolation: auto;
+  color: var(--page-paper);
+}
+.poster-page #panel h2::before,.poster-page #panel h2::after { content: none; }
+.poster-page #panel:is([data-panel="records"],[data-panel="settings"]) h2 {
+  width: var(--heading-width);
+  aspect-ratio: var(--heading-ratio);
+  font-size: 0;
+  background: var(--heading-art) left center / contain no-repeat;
+}
+#panel[data-panel="records"] { --heading-width: 72%; --heading-ratio: 332/81; --heading-art: url("assets/art/graffiti-records.webp"); }
+#panel[data-panel="settings"] { --heading-width: 90%; --heading-ratio: 409/91; --heading-art: url("assets/art/graffiti-settings.webp"); }
+.poster-page #panel[data-panel="results"] h2 {
+  width: fit-content;
+  font: italic 900 clamp(44px, 6.5vw, 104px)/1.07 "Run Marker", "Arial Black", sans-serif;
+  letter-spacing: -.04em;
+  -webkit-text-stroke: .009em currentColor;
+  text-shadow: -2px 2px #151310, -4px 4px #d5332d;
+  transform: rotate(-3deg);
+  transform-origin: left bottom;
+  margin-bottom: clamp(20px, 3vh, 36px);
+}
+.finish-score-label,.finish-metrics dt {
+  font: 650 clamp(13px,1.15vw,18px)/1.25 var(--sans);
+  color: #e2d7bf;
+}
+.finish-score-label { display: block; }
+.finish-score {
+  display: block;
+  width: fit-content;
+  color: var(--page-yellow);
+  font: italic 900 clamp(52px,7.2vw,118px)/1.03 "Run Marker", "Arial Black", sans-serif;
+  letter-spacing: -.035em;
+  white-space: nowrap;
+}
+.finish-score.long-score { font-size: clamp(42px,5.8vw,92px); }
+.finish-metrics {
+  display: grid;
+  grid-template-columns: minmax(0,1.13fr) minmax(0,1fr);
+  gap: clamp(13px,2vh,23px) 12px;
+  margin: clamp(16px,2.6vh,30px) 0;
+  border-block: 1px solid #e6d9bd44;
+  padding: clamp(12px,1.8vh,22px) 0;
+}
+.finish-metrics dt { display: block; }
+.finish-metrics dd {
+  display: flex;
+  align-items: center;
+  gap: .22em;
+  margin: .10em 0 0;
+  font: italic 700 clamp(21px,2.2vw,38px)/1.08 "Run Marker", "Arial Black", sans-serif;
+}
+.finish-metrics dd img { width: .96em; height: 1em; object-fit: contain; }
+.poster-page #panel .result-buttons {
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+  margin: 0;
+}
+.poster-page #panel .result-buttons button {
+  border: 0;
+  border-radius: 0;
+  clip-path: none;
+  box-shadow: none;
+  background: transparent;
+  isolation: isolate;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  margin: 0;
+  text-transform: uppercase;
+  font: italic 900 clamp(19px,2.2vw,34px)/1.15 "Run Marker", "Arial Black", sans-serif;
+  text-shadow: none;
+}
+.poster-page #panel .result-buttons .primary {
+  width: min(88%, 360px);
+  padding: .38em 1em .45em 1.4em;
+  color: #161410;
+}
+.poster-page #panel .result-buttons .primary::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  clip-path: none;
+  background: url("assets/art/hud-bar.webp") center / 100% 100% no-repeat;
+  filter: hue-rotate(10deg) saturate(1.5) brightness(1.09);
+}
+.poster-page #panel .result-buttons .primary::after {
+  content: "";
+  position: absolute;
+  inset: 27% auto 26% 7%;
+  z-index: auto;
+  width: 10%;
+  transform: none;
+  background: url("assets/art/graffiti-arrow.webp") center / contain no-repeat;
+}
+.poster-page #panel .result-buttons .secondary {
+  width: auto;
+  max-width: 100%;
+  padding: .3em .9em;
+  color: var(--page-paper);
+  font-size: clamp(18px,1.7vw,27px);
+}
+.poster-page #panel .result-buttons .secondary::before { content: none; }
+@media (hover:hover) {
+  .poster-page #panel .result-buttons .secondary:hover { color: var(--page-yellow); }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .poster-page .panel-column { animation: page-ink-in 220ms cubic-bezier(.2,.8,.25,1) both; }
+  @keyframes page-ink-in { from { opacity:0; transform:translateX(-8px); } to { opacity:1; transform:none; } }
+}
+@media (max-aspect-ratio: 5/4) {
+  .poster-page #panel { width: 100%; height: 100%; }
+  .poster-page #panel::before {
+    inset: 0 0 auto;
+    height: clamp(160px,35dvh,390px);
+    background:
+      linear-gradient(0deg,#141311 0%,#14131118 27%,transparent 60%),
+      url("assets/art/graffiti-base.webp") 79% 4% / auto 139% no-repeat;
+  }
+  .poster-page .panel-scroll { padding: clamp(90px,22dvh,238px) max(6%,env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(6%,env(safe-area-inset-left)); }
+  .poster-page .panel-column { width: min(100%,550px); margin: 0 auto; }
+  .poster-page #panel:is([data-panel="records"],[data-panel="settings"]) h2 { filter: drop-shadow(-2px 2px #141311); }
+  .poster-page #panel[data-panel="records"] { --heading-width: min(84%,332px); }
+  .poster-page #panel[data-panel="settings"] { --heading-width: min(95%,409px); }
+  .poster-page #panel[data-panel="results"] h2 { font-size: clamp(42px,11vw,74px); }
+  .finish-score { font-size: clamp(52px,14.4vw,86px); }
+  .finish-score.long-score { font-size: clamp(39px,10.8vw,68px); }
+}
+@media (max-height: 530px) and (min-aspect-ratio:5/4) {
+  .poster-page #panel { width: 100%; height: 100%; }
+  .poster-page #panel::before { background-size: cover; background-position: center 27%; }
+  .poster-page .panel-scroll { padding-block: 15px; }
+  .poster-page .panel-column { width: min(52%,520px); }
+  .poster-page #panel h2,.poster-page #panel[data-panel="results"] h2 { margin-bottom: 12px; }
+  .poster-page #panel:is([data-panel="records"],[data-panel="settings"]) h2 { width: min(76%,250px); }
+  .finish-metrics { margin-block: 9px; gap: 5px 12px; padding-block: 7px; }
+  .finish-metrics dd { font-size: 22px; }
+  .finish-score { font-size: 47px; }
+}
+@media (forced-colors:active) {
+  .poster-page #panel:is([data-panel="records"],[data-panel="settings"]) h2 {
+    background: none; font-size: 2.2rem; aspect-ratio: auto;
+  }
+}

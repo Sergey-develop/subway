@@ -123,13 +123,13 @@
     const d=face(11.15,0,11.15,-10.0),a=face(11.15,-10.0,6.45,-16);
     side(b,m,o,a,true);side(b,m,o,d,false);
     // Closed infill and pitched standing-seam roof behind the public frontage.
-    b.box(m.solid,16.88,4.78,-8.0,6.02,9.26,16.0,'#aca391');
+    b.box(m.patched,16.88,4.78,-8.0,6.02,9.26,16.0,'#aca391');
     for(const f of [a,d]){
       const p=f.point;
-      b.quad(m.solid,[...p(0,9.43,.30),...p(f.length,9.43,.30),...p(f.length,10.48,-3.3),...p(0,10.48,-3.3)],'#68655c');
+      b.quad(m.sheet,[...p(0,9.43,.30),...p(f.length,9.43,.30),...p(f.length,10.48,-3.3),...p(0,10.48,-3.3)],'#68655c');
       for(let x=.5;x<f.length;x+=.64)b.beam(m.solid,p(x,9.44,.27),p(x,10.50,-3.30),.024,'#716f67');
     }
-    b.quad(m.solid,[6.45,.16,-16,16,.16,-16,16,9.32,-16,6.45,9.32,-16],'#a79c88');
+    b.quad(m.brick,[6.45,.16,-16,16,.16,-16,16,9.32,-16,6.45,9.32,-16],'#a79c88');
   }
   global.KGOffice={build};
 })(window);

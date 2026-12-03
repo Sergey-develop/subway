@@ -6,16 +6,22 @@
     [39,1],[107,0],[141,1,2],[175,2],[208,0,1],[258,2]
   ];
   const laterTrips=[
-    [55,1],[91,0,1],[130,2],[169,1,2],[207,0],[258,1]
+    [35,1],[91,0,1],[130,2],[169,1,2],[207,0],[258,1]
   ];
-  const duration=17, leadTime=1.65;
+  const leadTime=1.65, smokeLayer=1;
   const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
   const smooth=n=>{const t=clamp(n,0,1);return t*t*(3-2*t);};
   const laneAt=(row,i,lap)=>(row[i]+lap)%3;
-  const smokeStart=lap=>lap===0?83:25;
+  const smokeStart=lap=>lap===0?83:65;
+  const smokeEnd=lap=>lap===0?161:151;
+  function inSmoke(s,period,margin=0){
+    const lap=Math.floor(s/period),pos=s-lap*period;
+    return pos>=smokeStart(lap)-5-margin&&pos<=smokeEnd(lap)+6+margin;
+  }
   const headlampX=.66,headlampY=.755,headlampZ=2.01;
   function reserved(s,period,half=0,lane){
     const lap=Math.floor(s/period),pos=s-lap*period;
+    if(inSmoke(s,period,half))return true;
     for(const row of lap===0?firstTrip:laterTrips){
       const gap=pos-row[0];
       // Keep every lane clear during the actual decision, and just the driven
@@ -64,7 +70,7 @@
     texture.unpackAlignment=1;texture.needsUpdate=true;
     return texture;
   }
-  function mist(T){
+  function mist(T,volume){
     const geometry=new T.PlaneGeometry(1,1,16,3),capacity=13;
     // channel x is strength; y is the section's course-space position; z is
     // zero in the bank and gives the exhalation direction at the mouth.
@@ -72,8 +78,8 @@
     layer.setUsage(T.DynamicDrawUsage);geometry.setAttribute('vaporLayer',layer);
     const lamps=Array.from({length:3},()=>new T.Vector3(0,0,-1000));
     const material=new T.ShaderMaterial({
-      uniforms:{fogVolume:{value:vaporVolume(T)},phase:{value:0},
-        windDirection:{value:1},vehicleLamps:{value:lamps}},
+      uniforms:{fogVolume:{value:volume},phase:{value:0},
+        breathTime:{value:0},windDirection:{value:1},vehicleLamps:{value:lamps}},
       transparent:true,depthWrite:false,
       vertexShader:`
         uniform float phase;
@@ -120,6 +126,7 @@
         uniform sampler3D fogVolume;
         uniform float phase;
         uniform float windDirection;
+        uniform float breathTime;
         varying vec4 vaporLocal;
         varying vec3 vaporKind;
         varying float headlights;
@@ -152,7 +159,7 @@
             float mass=1.68*(field.r-.46)+1.05*(detail.r-.5)+.44*wind.g+.40*wind.r;
             float bulk=smoothstep(-.29,.34,mass);
             float bank=smoothstep(-.58,.65,cos(.38*s+.96*sin(s*.11)+.13*x+.56*wind.b));
-            opacity=envelope*(.048+(.23+.39*bank)*bulk)*vaporKind.x;
+            opacity=1.-exp(-envelope*(.12+(.68+.93*bank)*bulk)*vaporKind.x);
             light=clamp(.31+.37*field.a+.27*(detail.a-.5)+.17*level+.21*wind.g,0.,1.);
             backlight=.12+.21*smoothstep(-.58,.65,sin(s*.15-phase*.09)-x*.05);
           }else{
@@ -166,9 +173,9 @@
             float core=exp(-r*r*(5.2-2.5*u));
             float filament=1.-smoothstep(.04,.24,abs(r+.48*sin(t*.89+wind.g*3.1)+.31*(feather.g-.5)));
             float broken=smoothstep(.34,.68,n.r+.54*(wind.r-.5)+.44*(feather.r-.5));
-            float arrival=fract(phase/3.8-u*.43);
-            float breath=smoothstep(.22,.39,arrival)*(1.-smoothstep(.67,.97,arrival));
-            opacity=vaporKind.x*(.09+.91*breath)*core*(.60*broken+.20*filament+.11*(1.-u))
+            float arrival=breathTime-u*.48;
+            float breath=smoothstep(.0,.18,arrival)*(1.-smoothstep(.80,1.52,arrival));
+            opacity=vaporKind.x*breath*core*(.78*broken+.30*filament+.20*(1.-u))
               *(1.-smoothstep(.51,1.,u))*(1.-smoothstep(.73,1.,abs(v)));
             light=clamp(.45+.38*n.a+.20*v+.11*filament,0.,1.);
             backlight=.32;
@@ -192,7 +199,8 @@
     }
     return {
       mesh,
-      begin(clock,cars,wind){
+      begin(clock,cars,wind,breathTime){
+        material.uniforms.breathTime.value=breathTime;
         count=0;material.uniforms.phase.value=clock;
         material.uniforms.windDirection.value=wind;
         cars.forEach((car,i)=>{
@@ -209,6 +217,53 @@
       }
     };
   }
+  // When the camera enters the bank, integrate extinction along each view ray.
+  // The field is fixed to the course so turns and lateral moves produce parallax.
+  function immersedVapor(T,volume){
+    const uniforms={field:{value:volume},strength:{value:0},clock:{value:0},origin:{value:new T.Vector3()}};
+    const material=new T.ShaderMaterial({
+      uniforms,side:T.BackSide,transparent:true,depthTest:false,depthWrite:false,
+      vertexShader:`varying vec3 direction;
+        void main(){
+          direction=position;
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        }`,
+      fragmentShader:`precision highp sampler3D;
+        uniform sampler3D field;
+        uniform vec3 origin;
+        uniform float clock,strength;
+        varying vec3 direction;
+        void main(){
+          vec3 ray=normalize(direction);
+          vec3 scatter=vec3(0.);
+          float transmission=1.;
+          for(int i=0;i<10;i++){
+            float distance=1.5+float(i)*1.6;
+            vec3 p=origin+ray*distance;
+            vec3 flow=p*vec3(.048,.089,.057)+vec3(-clock*.029,clock*.009,clock*.018);
+            vec3 wind=texture(field,flow).gba-.5;
+            vec3 q=p*vec3(.11,.15,.104)+vec3(-clock*.061,clock*.012,clock*.025)+wind*.60;
+            vec4 fieldA=texture(field,q);
+            vec4 detail=texture(field,q*2.15+fieldA.gbr*.29);
+            float mass=clamp(.52+1.6*(fieldA.r-.50)+.83*(detail.r-.50),0.,1.);
+            float pale=clamp(.41+1.25*(fieldA.a-.42)+.74*(detail.a-.49)+.23*ray.y,0.,1.);
+            vec3 tint=mix(vec3(.166,.153,.178),vec3(.62,.605,.617),pale);
+            float absorb=1.-exp(-(.26+mass*1.52)*strength*1.6);
+            scatter+=transmission*absorb*tint;
+            transmission*=1.-absorb;
+            if(transmission<.002)break;
+          }
+          // Beyond visual range the remaining light comes from the same vapour.
+          float alpha=mix(1.-transmission,1.,smoothstep(.86,.99,strength));
+          gl_FragColor=vec4(scatter/max(.0001,1.-transmission),alpha);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`
+    });
+    const scene=new T.Scene(),shell=new T.Mesh(new T.SphereGeometry(64,20,12),material);
+    shell.frustumCulled=false;scene.add(shell);
+    return {scene,shell,uniforms};
+  }
   function headlights(T){
     const canvas=document.createElement('canvas');canvas.width=canvas.height=64;
     const ctx=canvas.getContext('2d'),gradient=ctx.createRadialGradient(32,32,1,32,32,31.5);
@@ -217,7 +272,7 @@
     ctx.fillStyle=gradient;ctx.fillRect(0,0,64,64);
     const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;
     const material=new T.MeshBasicMaterial({map:tex,vertexColors:true,transparent:true,depthWrite:false,
-      toneMapped:false,blending:T.AdditiveBlending});
+      toneMapped:false,fog:false,blending:T.AdditiveBlending});
     const pos=[],uv=[],idx=[],intensity=[];
     function panel(points,brightness){
       const base=pos.length/3;pos.push(...points);uv.push(0,0,1,0,1,1,0,1);
@@ -236,43 +291,68 @@
     const mesh=new T.Mesh(geometry,material);mesh.renderOrder=4;
     return mesh;
   }
+  function vaporSticker(T){
+    const canvas=document.createElement('canvas');canvas.width=384;canvas.height=224;
+    const g=canvas.getContext('2d');
+    const burst=new Path2D('M 23 99 L 59 88 L 40 56 L 102 63 L 92 30 L 149 48 L 178 16 L 200 44 L 256 19 L 253 46 L 324 26 L 308 58 L 363 59 L 338 90 L 368 107 L 322 121 L 339 145 L 274 143 L 285 165 L 213 157 L 123 205 L 148 161 L 61 175 L 78 146 L 26 145 L 49 121 Z');
+    g.lineJoin='round';g.lineWidth=11;g.strokeStyle='#fff5d8';g.stroke(burst);
+    g.fillStyle='#ff526d';g.fill(burst);g.lineWidth=4;g.strokeStyle='#201726';g.stroke(burst);
+    g.save();g.clip(burst);g.fillStyle='#a92a56';
+    for(let j=0;j<20;j++)for(let i=0;i<32;i++){
+      const x=i*13+(j%2)*6,y=j*12;
+      const radius=Math.min(3.8,Math.max(0,(y-94+x*.12)/17));
+      if(radius){g.beginPath();g.arc(x,y,radius,0,Math.PI*2);g.fill();}
+    }
+    g.restore();g.translate(191,115);g.rotate(-.07);g.transform(1,0,-.12,1,0,0);
+    g.textAlign='center';g.fillStyle='#41d6dc';g.strokeStyle='#201726';g.lineWidth=11;
+    g.font='900 79px "Run Marker", Arial Black, sans-serif';
+    g.strokeText('ПШШ!',2,4,277);g.fillText('ПШШ!',2,4,277);
+    g.fillStyle='#fff4d4';g.fillText('ПШШ!',-2,-1,277);
+    const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;
+    const sprite=new T.Sprite(new T.SpriteMaterial({map:texture,transparent:true,depthWrite:false,toneMapped:false}));
+    sprite.name='Стикер выдоха';return sprite;
+  }
   function create({T,actors,world,scene,lanes}){
     const root=new T.Group();root.name='Встречное движение';scene.add(root);
-    const mistBank=mist(T);root.add(mistBank.mesh);
+    const volume=vaporVolume(T),bank=mist(T,volume),inside=immersedVapor(T,volume);
+    root.add(bank.mesh);bank.mesh.layers.enable(smokeLayer);
     const lightPair=headlights(T);
     const cars=Array.from({length:3},()=>{
-      const model=actors.obstacle('car');model.add(lightPair.clone());root.add(model);model.visible=false;
+      const model=actors.obstacle('car'),body=model.children.slice(),lamps=lightPair.clone();
+      model.add(lamps);model.traverse(part=>part.layers.enable(smokeLayer));
+      root.add(model);model.visible=false;
       global.KGSedan.spin(model,0);
-      return {model,type:'car',active:false,s:0,previousS:0,lane:1,velocity:0,cruiseSpeed:0,hit:false,topContact:false};
+      return {model,body,lamps,type:'car',active:false,s:0,previousS:0,lane:1,velocity:0,cruiseSpeed:0,hit:false,topContact:false};
     });
     const smoker=actors.person('passenger',2),joints=smoker.userData.joints;
     smoker.name='Прохожий с HQD';root.add(smoker);
+    const sticker=vaporSticker(T);root.add(sticker);
     const pen=new T.Group(),shell=new T.Mesh(new T.BoxGeometry(.046,.108,.032),
       new T.MeshStandardMaterial({color:0xca65c5,roughness:.36,metalness:.18}));
     const mouthpiece=new T.Mesh(new T.BoxGeometry(.031,.024,.024),
       new T.MeshStandardMaterial({color:0x272031}));
     mouthpiece.position.y=.065;pen.add(shell,mouthpiece);
     pen.position.set(.007,-.048,-.023);(joints.palmR||smoker).add(pen);
-    const mouth=new T.Vector3();
-    let lap,offset,rowIndex,triggered,age,density;
+    const ember=new T.Mesh(new T.SphereGeometry(.014,8,6),new T.MeshBasicMaterial({color:0xffac63}));
+    ember.position.y=-.054;pen.add(ember);
+    const mouth=new T.Vector3(),fogTone=new T.Color(0xb4b0ba);
+    let lap,offset,rowIndex,density,roadSpeed,breathAge,triggered;
     function reset(){
-      lap=-1;offset=0;rowIndex=0;triggered=false;age=-1;density=0;
+      lap=-1;offset=0;rowIndex=0;density=0;roadSpeed=8;breathAge=-1;triggered=false;
       for(const car of cars){car.active=false;car.hit=false;car.model.visible=false;}
-      smoker.visible=false;mistBank.mesh.visible=false;
+      smoker.visible=false;sticker.visible=false;bank.mesh.visible=false;inside.uniforms.strength.value=0;
     }
     function step(dt,position,speed,riddenCar){
       const course=Math.floor(position/world.period),p=position-course*world.period;
-      if(course!==lap){lap=course;offset=course*world.period;rowIndex=0;triggered=false;}
+      if(course!==lap){lap=course;offset=course*world.period;rowIndex=0;triggered=false;breathAge=-1;}
+      roadSpeed=speed;
       let began=false;
-      if(age>=0){
-        age+=dt;
-        if(age>=duration)age=-1;
-      }
-      if(!triggered&&p>=smokeStart(lap)){
+      const start=smokeStart(lap),end=smokeEnd(lap);
+      if(!triggered&&p>=start-speed*.88){
         triggered=true;
-        if(p<smokeStart(lap)+4){age=0;began=true;}
-      }
-      density=age>=0?smooth(age/1.35)*smooth((duration-age)/2.1):0;
+        if(p<start){breathAge=0;began=true;}
+      }else if(breathAge>=0)breathAge+=dt;
+      density=smooth((p-start)/Math.max(7,speed*.73))*smooth((end-p)/Math.max(10,speed*.78));
       for(const car of cars)if(car.active){
         const target=car===riddenCar?1.35:car.cruiseSpeed;
         car.velocity+=(target-car.velocity)*(-Math.expm1(-(car===riddenCar?19:3)*dt));
@@ -304,31 +384,45 @@
         car.model.position.set(x+drift(s),world.ground(s,x),position-s);
         car.model.rotation.y=-Math.atan(world.roadSlope(s)-slope);
         car.model.rotation.x=Math.atan((world.ground(s+.7,x)-world.ground(s-.7,x))/1.4);
+        const timeToCar=(s-position-2.15)/(roadSpeed+car.velocity);
+        for(const part of car.body)part.visible=density<.96||timeToCar<1.20;
         global.KGSedan.spin(car.model,-s/global.KGSedan.wheelRadius);
       }
-      const currentLap=Math.floor(position/world.period);
-      const npcAt=currentLap*world.period+smokeStart(currentLap)+5;
-      const remain=npcAt-position,side=currentLap%2===0?-1:1;
-      smoker.visible=remain<44&&remain>-7;
-      mistBank.begin(clock,cars,-side);
+      const currentLap=Math.floor(position/world.period),start=currentLap*world.period+smokeStart(currentLap);
+      const npcAt=start+4.4,remain=npcAt-position,side=currentLap%2===0?-1:1;
+      smoker.visible=remain<Math.max(38,roadSpeed*3.3)&&remain>-6;
+      sticker.visible=smoker.visible && remain>1 && remain<roadSpeed*1.95+4.4;
+      bank.begin(clock,cars,-side,breathAge);
       if(smoker.visible){
-        const x=side*5.25,g=world.ground(npcAt,x);
-        smoker.position.set(x+drift(npcAt),g+.15,-remain);
-        smoker.rotation.y=side*1.39-Math.atan(world.roadSlope(npcAt)-slope);
+        const x=side*3.95,g=world.ground(npcAt,x);
+        smoker.position.set(x+drift(npcAt),g+.03,-remain);
+        if(sticker.visible){
+          const age=breathAge<0?0:Math.floor(breathAge*12)/12;
+          const pop=age>0&&age<.34?Math.sin(age/.34*Math.PI)*.17:0;
+          const size=1.65*(1+pop);
+          sticker.scale.set(size,size*224/384,1);
+          sticker.material.rotation=side*(.08+pop*.3);
+          sticker.position.copy(smoker.position);sticker.position.y+=2.42+pop*.16;
+        }
+        smoker.rotation.y=side*1.50-Math.atan(world.roadSlope(npcAt)-slope);
         actors.pose(smoker,clock,'idle',1);
-        const puffTime=(clock%3.8)/3.8,drink=1-smooth((puffTime-.30)/.26)+smooth((puffTime-.77)/.22);
-        joints.armR.rotation.set(1.02+.31*drink,.44,-.16);
-        joints.elbowR.rotation.set(1.56+.51*drink,.05,-.27);
-        joints.head.rotation.x+=.10*drink;
+        const inhale=smooth(((position-start)/roadSpeed+2.55)/.76);
+        const hold=inhale*(1-smooth((breathAge+.01)/.38));
+        joints.armR.rotation.set(.16+1.14*hold,.50*hold,-.58*hold);
+        joints.elbowR.rotation.set(.26+1.95*hold,.08*hold,-.29*hold);
+        joints.head.rotation.x+=.12*hold-.105*inhale;
+        joints.body.rotation.x-=.065*inhale*smooth(breathAge/.24);
         pen.rotation.x=-(joints.armR.rotation.x+joints.elbowR.rotation.x)-.24;
-        joints.head.localToWorld(mouth.set(0,.061,-.133));
+        ember.visible=hold>.6;
+        joints.head.localToWorld(mouth.set(0,.064,-.147));
       }
-      let jet=smoker.visible;
+      let jet=smoker.visible&&breathAge>=0&&breathAge<2.1;
       function emitJet(){
-        mistBank.section(mouth.x,mouth.y,mouth.z,.88,0,-side);
+        bank.section(mouth.x,mouth.y,mouth.z,1.5,0,-side);
         jet=false;
       }
-      if(density>.002){
+      const strength=density;
+      if(strength>.002){
         const spacing=5,first=Math.floor(position/spacing);
         for(let k=11;k>=0;k--){
           const s=(first+k)*spacing,delta=s-position;
@@ -336,17 +430,54 @@
           const depth=smooth((delta+2.8)/10)*smooth((55-delta)/8);
           if(depth<.003)continue;
           const road=world.ground(s,0);
-          // At full pace the runner can reach the station before the vapour clears.
-          // Only the thin atmospheric haze follows her below the entrance.
-          const outdoor=1-smooth((-road-.15)/3.2);
-          if(outdoor>.003)mistBank.section(drift(s),road,-delta,density*depth*outdoor,s,0,world.ground(s,3)-road);
+          bank.section(drift(s),road,-delta,strength*depth,s,0,world.ground(s,3)-road);
         }
       }
       if(jet)emitJet();
-      mistBank.finish();
+      bank.finish();
+      inside.uniforms.strength.value=strength;
+      inside.uniforms.clock.value=clock;
+      inside.uniforms.origin.value.set(center,0,-position);
+    }
+    function drawForeground(renderer,scene,camera){
+      const amount=inside.uniforms.strength.value;
+      if(amount<=.002)return;
+      const autoClear=renderer.autoClear,mask=camera.layers.mask,background=scene.background;
+      const fog=scene.fog,near=fog.near,far=fog.far,oldColor=fog.color.getHex();
+      try{
+        inside.shell.position.copy(camera.position);
+        inside.uniforms.origin.value.add(camera.position);
+        renderer.autoClear=false;
+        renderer.render(inside.scene,camera);
+        renderer.clearDepth();
+        camera.layers.set(smokeLayer);scene.background=null;
+        const closing=roadSpeed+8.5+Math.min(roadSpeed,14)*.30;
+        fog.near+=(5+closing*.47-near)*amount;
+        fog.far+=(5+closing*1.26-far)*amount;
+        fog.color.lerp(fogTone,amount);
+        renderer.render(scene,camera);
+      }finally{
+        inside.uniforms.origin.value.sub(camera.position);
+        renderer.autoClear=autoClear;camera.layers.mask=mask;
+        scene.background=background;fog.near=near;fog.far=far;fog.color.setHex(oldColor);
+      }
+    }
+    function primeSmoke(renderer,scene,camera,film){
+      // The immersion shell belongs to a separate scene. Compiling the street
+      // alone never draws it or exercises the second camera-layer pass.
+      const probe=camera.clone();probe.position.set(0,1.65,4);probe.lookAt(0,1.5,-4);
+      renderer.initTexture(volume);
+      bank.begin(.6,cars,1,.6);
+      bank.section(-2,1.6,-4,1.5,0,1);
+      bank.section(0,0,-6,1,6,0);bank.finish();
+      inside.uniforms.strength.value=.95;
+      try{
+        if(film)film.draw(scene,probe,0,.6,false,drawForeground);
+        else {renderer.render(scene,probe);drawForeground(renderer,scene,probe);}
+      }finally{bank.begin(0,cars,1,-1);bank.finish();reset();}
     }
     reset();
-    return {root,cars,reset,step,pose,get smoke(){return density;},get active(){return age>=0;}};
+    return {root,cars,reset,step,pose,primeSmoke,drawForeground,get smoke(){return density;},get active(){return density>0;}};
   }
-  global.KGTraffic={create,reserved};
+  global.KGTraffic={create,reserved,inSmoke,smokeLayer};
 })(typeof window==='undefined'?globalThis:window);

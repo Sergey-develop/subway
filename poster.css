@@ -1,0 +1,124 @@
+.poster-home {position:absolute;inset:0;display:grid;place-items:center;overflow:hidden;isolation:isolate;background:#11100f;color:#ede4cf;}
+.poster-board {
+  position:relative;width:min(100%,177.683vh);width:min(100%,177.683dvh);
+  aspect-ratio:1672/941;isolation:isolate;
+  background:url("assets/art/graffiti-base.webp") center / 100% 100% no-repeat;
+}
+.poster-title,.ink-link {
+  position:absolute;margin:0;padding:0;
+  left:calc(var(--x)*100%/1672);top:calc(var(--y)*100%/941);
+  width:calc(var(--w)*100%/1672);height:calc(var(--h)*100%/941);
+}
+.poster-home img {display:block;width:100%;height:100%;user-select:none;pointer-events:none;}
+.poster-sr,.ink-play:not(:disabled) #play-label {
+  position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
+  clip-path:inset(50%);white-space:nowrap;border:0;
+}
+.ink-link {appearance:none;border:0;background:transparent;cursor:pointer;isolation:isolate;touch-action:manipulation;}
+.ink-link:active {translate:0 0;}
+.ink-link:focus-visible {outline:2px dashed #fff6cf;outline-offset:2px;border-radius:4px;}
+.ink-link img {transform-origin:20% 60%;transition:transform 150ms cubic-bezier(.2,.8,.25,1),filter 140ms;}
+@media(hover:hover) {
+  .ink-link:not(:disabled):hover img {transform:translateX(1.25%) rotate(-.65deg) scale(1.018);filter:drop-shadow(-3px 2px 0 #c72b2b);}
+}
+.ink-link:not(:disabled):active img {transform:translate(1%,1%) scale(.98);}
+.ink-play:disabled img {opacity:.2;}
+.ink-play:disabled #play-label {
+  position:absolute;inset:8% 5% 22%;display:flex;align-items:center;justify-content:center;
+  padding:.15em .4em;color:#ffe92d;font:italic 900 clamp(14px,2.4vw,36px)/1.1 Bahnschrift,"Arial Narrow",sans-serif;
+  text-shadow:0 2px 3px #000;white-space:nowrap;
+}
+.ink-link:disabled {cursor:wait;}
+.poster-sound {position:absolute;top:max(10px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));width:37px;height:37px;background:#121110cf;border:1px solid #e8dfc98c;color:#eee3c5;}
+.poster-sound:hover {border-color:#ffe722;color:#ffe722;}
+.poster-home #error {position:absolute;bottom:2%;left:3%;z-index:5;max-width:min(420px,90%);}
+@keyframes marker-write {
+  0% {clip-path:polygon(0 0,0 0,0 20%,0 35%,0 52%,0 73%,0 88%,0 100%,0 100%);}
+  100% {clip-path:polygon(0 0,115% 0,105% 20%,112% 35%,102% 52%,110% 73%,104% 88%,101% 100%,0 100%);}
+}
+@keyframes paste-in {
+  from {opacity:0;transform:translate(-3%,4%) rotate(-1.6deg);}
+  to {opacity:1;transform:none;}
+}
+@keyframes press-register {
+  0%,88%,100% {transform:translate(0,0);}
+  90% {transform:translate(-1px,.5px);}
+  93% {transform:translate(.5px,-.5px);}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .poster-title {animation:marker-write .78s cubic-bezier(.28,.65,.24,1) both;}
+  .poster-title img {animation:press-register 6.4s 1.3s infinite;}
+  .ink-play {animation:marker-write .42s .42s cubic-bezier(.2,.68,.22,1) backwards;}
+  .ink-records {animation:paste-in .25s .56s backwards;}
+  .ink-settings {animation:paste-in .25s .63s backwards;}
+  .ink-play:disabled::after {content:"";position:absolute;left:8%;bottom:22%;width:30%;height:3px;background:#ffe421;animation:poster-load 1.1s ease-in-out infinite alternate;}
+}
+@keyframes poster-load {to{translate:175% 0;}}
+@media (max-aspect-ratio:1/1) {
+  .poster-board {width:100%;height:100%;aspect-ratio:auto;background:#11100f;isolation:isolate;}
+  .poster-board::before {
+    content:"";position:absolute;inset:0 0 42%;z-index:-1;
+    background:url("assets/art/graffiti-base.webp") 83% 5% / auto 115% no-repeat;
+    mask-image:linear-gradient(to bottom,#000 76%,transparent);
+  }
+  .poster-title,.ink-link {height:auto;}
+  .poster-title {left:4%;top:34%;width:min(89%,65vh);}
+  .ink-play {left:5%;top:65%;width:min(87%,58vh);}
+  .ink-records {left:12%;top:78.5%;width:min(46%,31vh);}
+  .ink-settings {left:12%;top:87%;width:min(57%,37vh);}
+  .ink-link {min-height:44px;}
+  .poster-home img {height:auto;}
+  .ink-play:disabled #play-label {font-size:clamp(17px,5vw,25px);}
+}
+@media(prefers-reduced-motion:reduce){.poster-home *,.poster-home *::after{transition:none!important;animation:none!important;}}
+.poster-title {--x:13;--y:46;--w:923;--h:498;}
+.ink-play {--x:12;--y:559;--w:703;--h:181;}
+.ink-records {--x:132;--y:703;--w:332;--h:81;}
+.ink-settings {--x:127;--y:788;--w:409;--h:91;}
+
+.ink-art {display:block;position:relative;width:100%;transition:transform 150ms cubic-bezier(.2,.8,.25,1),filter 140ms;}
+.ink-art .ink-arrow {position:absolute;left:9.53058%;top:20.99448%;width:9.24609%;height:auto;}
+.ink-play.ink-link img {transform:none;filter:none;}
+@media (hover:hover) {
+  .ink-play:not(:disabled):hover .ink-art {transform:translateX(1.25%) rotate(-.65deg) scale(1.018);filter:drop-shadow(-3px 2px 0 #c72b2b);}
+}
+.ink-play:not(:disabled):active .ink-art {transform:translate(1%,1%) scale(.98);}
+@keyframes beckon {0%,48%,100% {translate:0 0;} 66% {translate:13% -1%;} 82% {translate:-2% 0;}}
+@media(prefers-reduced-motion:no-preference) {
+  .ink-play:not(:disabled) .ink-arrow {animation:beckon 2.2s 1s infinite cubic-bezier(.45,0,.24,1);}
+}
+
+/* The labels share the plane of the red paper on the station wall. */
+.poster-stickers {
+  position:absolute;left:90.2%;top:58.3%;width:5.7%;aspect-ratio:1.75;
+  pointer-events:none;user-select:none;
+  transform:skewY(-15deg) skewX(2deg);transform-origin:0 100%;
+  opacity:.88;
+}
+.poster-stickers img {
+  position:absolute;height:auto;transform-origin:45% 88%;
+}
+.poster-stickers .sticker-tape {
+  left:0;top:17%;width:64%;transform:rotate(3deg);
+  filter:grayscale(.52) sepia(.35) saturate(.8) contrast(.86) brightness(.89);--delay:.59s;
+}
+.poster-stickers .sticker-smile {
+  left:61%;top:0;width:38%;transform:rotate(-4deg);
+  filter:grayscale(.8) sepia(.4) saturate(.77) contrast(.88) brightness(.9);--delay:.67s;
+}
+@media (max-aspect-ratio:1/1) {
+  .poster-stickers {
+    left:max(3%,env(safe-area-inset-left));top:max(2.2%,env(safe-area-inset-top));
+    width:clamp(36px,11vw,57px);transform:rotate(-4deg);opacity:.84;
+  }
+}
+@media (max-aspect-ratio:2/5) {
+  .poster-stickers {top:auto;bottom:max(2%,env(safe-area-inset-bottom));}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .poster-stickers img {animation:stick-down .23s var(--delay) cubic-bezier(.17,.8,.24,1) backwards;}
+}
+@keyframes stick-down {
+  from {opacity:0;translate:0 -3px;rotate:-4deg;scale:1.03;}
+  to {opacity:1;translate:0 0;rotate:0deg;scale:1;}
+}

@@ -29,7 +29,7 @@
     }
     const art=global.KGVenuePhotos;
     const result={...m,photo,sign,banner,
-      turf:scan(art.grass,true),stucco:scan(art.plaster,true),wood:scan(art.bark,true),
+      turf:c.turf||scan(art.grass,true),stucco:scan(art.plaster,true),wood:scan(art.bark,true),
       sprig:scan(art.sprig,false,{alphaTest:.40,emissive:'#303527'}),
       glazing:scan(global.KGStationGlass)};
     materials.set(m,result);return result;
@@ -106,7 +106,9 @@
         const fx=1.46+k*(end.len-2.9);
         for(let level=0;level<stories;level++){
           ledge(b,m,end,fx-.47,fx+.47,3.98+level*2.86,1.44,.032,.0,'#84796e');
-          panel(b,m.solid,end,fx-.40,fx+.40,4.05+level*2.86,5.34+level*2.86,.047,level===1&&k===0?'#aa9474':'#687070');
+          const v=(level+k)%2?.68:.39;
+          panel(b,m.photo,end,fx-.40,fx+.40,4.05+level*2.86,5.34+level*2.86,.047,'#dad8cd',[.17,v,.22,v,.22,v+.088,.17,v+.088]);
+          ledge(b,m,end,fx-.54,fx+.54,3.98+level*2.86,.085,.14,.01,'#b8b4a4');
         }
       }
     }
@@ -131,8 +133,8 @@
       ledge(b,m,ff,-.035,ff.len+.04,h+.12,.085,.29,-.10,'#7c7d76');
     }
     const ridge=wall+side*depth*.54;
-    b.quad(m.solid,[wall-side*.23,h+.20,near,wall-side*.23,h+.20,far,ridge,h+1.12,far+.7,ridge,h+1.12,near-.7],'#747a74');
-    b.quad(m.solid,[ridge,h+1.12,near-.7,ridge,h+1.12,far+.7,back,h+.20,far,back,h+.20,near],'#777b72');
+    b.quad(m.sheet,[wall-side*.23,h+.20,near,wall-side*.23,h+.20,far,ridge,h+1.12,far+.7,ridge,h+1.12,near-.7],'#747a74');
+    b.quad(m.sheet,[ridge,h+1.12,near-.7,ridge,h+1.12,far+.7,back,h+.20,far,back,h+.20,near],'#777b72');
     for(let i=1;i<Math.floor(len/1.49);i++){
       const zz=near-i*1.49;b.beam(m.solid,[wall-side*.23,h+.214,zz],[ridge,h+1.13,zz],.025,'#90928a');
     }
@@ -148,6 +150,21 @@
     b.quad(m.turf,[x0,y+.016,z1,x1,y+.016,z1,x1,y+.016,z0,x0,y+.016,z0],'#c7c7a6',[x0/2,z1/2,x1/2,z1/2,x1/2,z0/2,x0/2,z0/2]);
   }
   function sapling(c,x,y,z,size,seed){
+    if(c.tree){
+      if(y<.2 && Math.abs(x)<8){
+        const iron=c.mat.solid;
+        c.b.box(iron,x,y+.002,z,1.10,.018,1.10,'#4e4b45');
+        for(let i=-4;i<=4;i++){
+          const dx=i*.108,hole=Math.abs(i)<2?.17:.012;
+          for(const direction of [-1,1]){
+            const length=.51-hole;
+            c.b.box(iron,x+dx,y+.016,z+direction*(hole+length/2),.034,.012,length,'#77746b');
+          }
+        }
+      }
+      c.tree(c.b,c.m,x,y,z,size,seed);
+      return;
+    }
     const {b}=c,m=c.mat,k=size;
     const trunk='#c6beae',wood='#a9a18f';
     const root=[x,y,z], fork=[x+.14*k,y+2.42*k,z-.08*k];

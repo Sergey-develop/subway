@@ -5,17 +5,7 @@
   const PI=Math.PI, TAU=2*PI, cache=new WeakMap();
   function materials(T,m){
     if(cache.has(m))return cache.get(m);
-    const stone=document.createElement('canvas');stone.width=stone.height=256;
-    const ctx=stone.getContext('2d'),img=ctx.createImageData(256,256);
-    let seed=38127;
-    for(let y=0;y<256;y++)for(let x=0;x<256;x++){
-      seed=(Math.imul(seed,1664525)+1013904223)>>>0;
-      const value=219+(seed>>>28)+4*Math.cos(x*TAU/53+y*.036)+3*Math.sin(x*TAU/124)*Math.cos(y*TAU/79);
-      const o=(y*256+x)*4;img.data[o]=value+3;img.data[o+1]=value;img.data[o+2]=value-4;img.data[o+3]=255;
-    }
-    ctx.putImageData(img,0,0);
-    const mineral=new T.CanvasTexture(stone);mineral.colorSpace=T.SRGBColorSpace;mineral.wrapS=mineral.wrapT=T.RepeatWrapping;
-    const surface=new T.MeshLambertMaterial({map:mineral,vertexColors:true,side:T.DoubleSide});
+    const surface=m.plaster;
     const cv=document.createElement('canvas');cv.width=256;cv.height=128;
     const g=cv.getContext('2d');
     for(let n=0;n<8;n++){
@@ -200,10 +190,10 @@
   function roadStrip(b,m,s,a,c){
     for(let d=a;d<c;d+=2){
       const end=Math.min(d+2,c);
-      groundPatch(b,m.surface,s,d,end,-7.75,7.75,.213,'#77777a',[0,d/3,5,d/3,5,end/3,0,end/3]);
+      groundPatch(b,m.streetAsphalt,s,d,end,-7.75,7.75,.213,'#efefed',[-3.875,d/2,3.875,d/2,3.875,end/2,-3.875,end/2]);
       for(const side of [-1,1]){
         const inner=side*7.78,outer=side*17.8;
-        groundPatch(b,m.tile,s,d,end,Math.min(inner,outer),Math.max(inner,outer),.298,'#ac9f94');
+        groundPatch(b,m.streetPavers,s,d,end,Math.min(inner,outer),Math.max(inner,outer),.298,'#e1ddd1',[0,d/3.1,3.23,d/3.1,3.23,end/3.1,0,end/3.1]);
         b.beam(m.surface,[roadCenter(d)+inner,.267,s-d],[roadCenter(end)+inner,.267,s-end],.112,'#c0b3a5');
         if(Math.floor((d-320)/3)%3===0)groundPatch(b,m.solid,s,d,end,side*2.68-.041,side*2.68+.041,.221,'#a79c8d');
       }

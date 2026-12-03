@@ -2,18 +2,20 @@
 window.KGAudioFiles = {million: '', arrest: ''};
 
 window.KGAudio = (() => {
-  let context, master, background, music, club, fx, tick = 0, next = 0, proximity = 0;
+  let context, master, musicMix, background, music, fx, duckTimer;
+  const musicGain = .5;
+  const chaseGain = .22;
   const targets = new WeakMap();
-  let playing = false, clip = null, duckUntil = 0, clipSerial = 0, speech = null;
+  const speechSources=new Set();
+  const ears={x:0,y:0,s:0,slope:0};
+  let playing = false, clip = null, clipGain = 1, duckUntil = 0, clipSerial = 0, residentVoice = null;
   let options = {sound:true, volume:0.65};
-  const bassLine = [55,55,65.41,49,55,73.42,65.41,49];
-  const leadLine = [220,0,261.63,0,196,0,164.81,0,220,0,293.66,261.63,196,0,0,0];
   const fadeIn=2, fadeOut=4, pauseFade=.15, resumeFade=.24, stopFade=1.2;
   let song=null;
   const cueBuffers = {};
   let cueLoading, sirenVoice, impactVoice, sirenPosition, sirenFilter, sirenDistance;
   let lastSirenAt = -Infinity;
-  let lastImpactAt = -Infinity;
+  let chaseSource = null, chaseStarted = 0, chaseOffset = 0, lastShout = -Infinity;
   function gain(node, volume) {
     if (node && targets.get(node)!==volume) {
       node.gain.setTargetAtTime(volume,context.currentTime,.065);
@@ -23,10 +25,14 @@ window.KGAudio = (() => {
   function volumes() {
     if (!context) return;
     gain(master,options.sound ? Math.max(0,Math.min(1,options.volume)) : 0);
-    const level = playing ? (performance.now() < duckUntil ? .19 : 1) : 0;
-    gain(music,.38*level);
-    gain(club,.74*level*proximity);
-    if (clip) clip.volume = options.sound ? options.volume : 0;
+    const level = playing ? (performance.now() < duckUntil ? .32 : 1) : 0;
+    gain(music,chaseGain*level);
+    clearTimeout(duckTimer);
+    const remaining = duckUntil - performance.now();
+    if (playing && Number.isFinite(remaining) && remaining > 0) {
+      duckTimer = setTimeout(volumes, Math.ceil(remaining));
+    }
+    if (clip) clip.volume = options.sound ? options.volume * clipGain : 0;
   }
   function tone(dest,frequency,duration,at,level,wave='sine',endFrequency=frequency) {
     if (!context) return;
@@ -41,34 +47,17 @@ window.KGAudio = (() => {
     oscillator.start(at); oscillator.stop(at+duration+.01);
     oscillator.onended = () => { oscillator.disconnect(); envelope.disconnect(); };
   }
-  function sequence() {
-    if (!playing || !context || context.state !== 'running') return;
-    const now = context.currentTime;
-    if (next < now) next = now+.018;
-    while (next < now+.11) {
-      const step = tick % 16;
-      if (!(step%4)) tone(music,94,.22,next,.54,'sine',38);
-      if (step%4===2) tone(music,185,.065,next,.075,'triangle',92);
-      if (!(step%2)) tone(music,bassLine[(step/2)%8],.25,next,.24,'triangle');
-      if (leadLine[step]) tone(music,leadLine[step],.19,next,.060,'sine');
-      if (proximity>.007) {
-        if (!(step%2)) tone(club,115,.19,next,.62,'sine',39);
-        if (step%2===1) tone(club,bassLine[Math.floor(step/2)]*2,.12,next,.15,'triangle');
-      }
-      tick++; next+=.1442;
-    }
-    volumes();
-  }
   function unlock() {
     try {
       if (!context) {
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return;
         context = new AC(); master = context.createGain(); music = context.createGain();
-        club = context.createGain(); fx = context.createGain(); background=context.createGain();
-        master.connect(context.destination); background.connect(master);
-        music.connect(background); club.connect(background); fx.connect(master);
-        setInterval(sequence,60);
+        fx = context.createGain(); background=context.createGain();
+        musicMix=context.createGain();
+        musicMix.gain.value=musicGain;
+        master.connect(context.destination); background.connect(musicMix).connect(master);
+        music.connect(background); fx.connect(master);
         volumes();
       }
       if (context.state === 'suspended') context.resume().catch(()=>{});
@@ -82,7 +71,7 @@ window.KGAudio = (() => {
   }
   function prepareCues() {
     if (!context || !window.KGShortCues) return;
-    if (!cueLoading) cueLoading=Promise.all(Object.entries(window.KGShortCues).map(async ([name,base64])=>{
+    if (!cueLoading) cueLoading=Promise.all(Object.entries({...window.KGShortCues,...window.KGResidentLines}).map(async ([name,base64])=>{
       try { cueBuffers[name]=await decodeCue(base64); } catch { /* Leave the cue silent if it cannot be decoded. */ }
     }));
     return cueLoading;
@@ -111,6 +100,39 @@ window.KGAudio = (() => {
     param.setValueAtTime(level,now);
     param.linearRampToValueAtTime(0,end);
     voice.source.stop(end);
+  }
+  function placeSpeech(sound,initial){
+    const dx=sound.anchor.x-ears.x, dz=ears.s-sound.anchor.s;
+    const basis=Math.hypot(1,ears.slope);
+    const x=(dx+dz*ears.slope)/basis, y=sound.anchor.y-ears.y, z=(dz-dx*ears.slope)/basis;
+    const distance=Math.hypot(x,y,z), behind=Math.min(1,Math.max(0,z/24));
+    const now=context.currentTime;
+    const set=(param,value)=>initial?param.setValueAtTime(value,now):param.setTargetAtTime(value,now,.035);
+    const p=sound.panner;
+    if(p.positionX){set(p.positionX,x);set(p.positionY,y);set(p.positionZ,z);}
+    else p.setPosition(x,y,z);
+    // At sprint speed one second of speech spans almost thirty metres.
+    set(sound.level.gain,(1-.12*behind)/(1+(distance/30)**2));
+    set(sound.filter.frequency,(8400-1650*behind)/(1+distance/92));
+  }
+  function listenAt(x,y,s,slope){
+    ears.x=x;ears.y=y;ears.s=s;ears.slope=slope;
+    for(const sound of speechSources)placeSpeech(sound,false);
+  }
+  function speak(buffer,anchor,level,attack,fade){
+    const panner=context.createPanner(),filter=context.createBiquadFilter(),distance=context.createGain();
+    panner.panningModel='HRTF';
+    panner.rolloffFactor=0;
+    filter.type='lowpass';filter.Q.value=.5;
+    const sound={anchor,panner,filter,level:distance};
+    placeSpeech(sound,true);
+    panner.connect(filter).connect(distance).connect(fx);
+    const voice=playCue(buffer,panner,level,attack,fade);
+    speechSources.add(sound);
+    voice.source.addEventListener('ended',()=>{
+      speechSources.delete(sound);panner.disconnect();filter.disconnect();distance.disconnect();
+    },{once:true});
+    return voice;
   }
   function busSound(bus,x,y,z,speed) {
     if (!playing || !context || context.state!=='running' || !options.sound || !cueBuffers.siren) return;
@@ -158,15 +180,16 @@ window.KGAudio = (() => {
     if (clip) { clip.pause(); clip.onended = null; clip.onerror = null; clip = null; }
     duckUntil = 0;
   }
-  function clearSpeech() {
-    if (speech && window.speechSynthesis) window.speechSynthesis.cancel();
-    speech = null;
+  function stopResident() {
+    releaseCue(residentVoice);
+    residentVoice=null;
   }
   function fallback(name) {
     if (!context) return;
     const now = context.currentTime;
     const pitches = name==='million' ? [392,494,587,784] : [196,147,98];
-    pitches.forEach((f,i)=>tone(fx,f,.35,now+i*.14,.16,'triangle'));
+    const output = name==='million' ? musicMix : fx;
+    pitches.forEach((f,i)=>tone(output,f,.35,now+i*.14,.16,'triangle'));
   }
   // Both gains follow the audio clock, including when a browser frame is late.
   function songLevel(voice, now) {
@@ -213,7 +236,7 @@ window.KGAudio = (() => {
     const source=context.createBufferSource(), envelope=context.createGain();
     const voice={source,envelope,points,offset,start,end:start+(duration-offset)};
     track.voice=voice;
-    source.buffer=track.buffer;source.connect(envelope).connect(master);
+    source.buffer=track.buffer;source.connect(envelope).connect(musicMix);
     envelope.gain.setValueAtTime(0,start);
     // On a very quick resume the previous voice can still be fading out.
     const bedStart=background.gain.value;
@@ -252,7 +275,7 @@ window.KGAudio = (() => {
     duckUntil = performance.now() + 1350; volumes();
     if (!url) { fallback(name); return; }
     clip = new Audio(url);
-    clip.volume = options.sound ? options.volume : 0;
+    clipGain = name==='million' ? musicGain : 1;
     duckUntil = Infinity; volumes();
     clip.onended = () => { if (serial===clipSerial) { stopClip(); volumes(); } };
     const failed = () => { if (serial===clipSerial) { stopClip(); fallback(name); volumes(); } };
@@ -261,11 +284,23 @@ window.KGAudio = (() => {
   }
   function event(name,data={}) {
     if (!context || !options.sound) return;
-    if ((name==='hit' || name==='arrest') && cueBuffers.impact && context.state==='running' && performance.now()-lastImpactAt >= 60000) {
-      lastImpactAt = performance.now();
-      impactVoice=playCue(cueBuffers.impact,fx,.78,.015,.28);
+    if (name==='smoke') {
+      duckUntil=Math.max(duckUntil,performance.now()+700);
+      tone(fx,210,.23,context.currentTime,.12,'triangle',330);
+      volumes();
     }
-    if (name==='million'||name==='arrest') { special(name); return; }
+    if (name==='chaseStart' || name==='arrest' || (name==='hit' && performance.now()-lastShout>16000)) {
+      const buffer=name==='arrest'?cueBuffers.caught:cueBuffers.stand;
+      if(buffer && data.speaker){
+        stopResident();
+        releaseCue(impactVoice);
+        impactVoice=speak(buffer,data.speaker,.96,.006,.02);
+        lastShout=performance.now();
+        duckUntil=Math.max(duckUntil,lastShout+buffer.duration*1000+120);
+        volumes();
+      }
+    }
+    if (name==='million'||(name==='arrest' && window.KGAudioFiles.arrest)) { special(name); return; }
     const now = context.currentTime;
     if (name==='coin') tone(fx,760,.12,now,.08,'sine',1180);
     if (name==='buff') [523,784,1047].forEach((f,i)=>tone(fx,f,.15,now+i*.055,.065,'sine'));
@@ -273,32 +308,52 @@ window.KGAudio = (() => {
     if (name==='jump') tone(fx,120,.12,now,.085,'triangle',270);
     if (name==='slide') tone(fx,226,.13,now,.052,'triangle',73);
     if (name==='hit') tone(fx,105,.24,now,.21,'triangle',38);
-    if (name==='resident' && window.speechSynthesis && !window.speechSynthesis.speaking) {
-      const voice=window.speechSynthesis.getVoices().find(v=>v.localService && /^ru/i.test(v.lang));
+    if (name==='resident' && playing) {
       const line=typeof data==='string'?data:data.text;
-      if (voice && line) {
-        speech = new SpeechSynthesisUtterance(line); speech.voice=voice;
-        speech.volume=.55*options.volume; speech.rate=1.08; window.speechSynthesis.speak(speech);
+      const buffer=cueBuffers[line];
+      if (buffer && data.speaker && (!impactVoice || impactVoice.end<=now)) {
+        stopResident();
+        residentVoice=speak(buffer,data.speaker,.88,.008,.024);
+        duckUntil=Math.max(duckUntil,performance.now()+buffer.duration*1000);
+        volumes();
       }
     }
   }
   function mode(name) {
     const wasPlaying = playing;
     playing = name==='running';
+    if(playing && !chaseSource && cueBuffers.chase){
+      chaseSource=context.createBufferSource();
+      chaseSource.buffer=cueBuffers.chase;
+      chaseSource.loop=true;
+      // Loop inside the encoded buffer so codec boundary padding never reaches playback.
+      chaseSource.loopStart=window.KGChaseLoop.start;
+      chaseSource.loopEnd=window.KGChaseLoop.end;
+      chaseSource.connect(music);
+      chaseStarted=context.currentTime;
+      chaseSource.start(chaseStarted,chaseSource.loopStart+chaseOffset);
+    }else if(!playing && chaseSource){
+      chaseOffset=(chaseOffset+context.currentTime-chaseStarted)%(chaseSource.loopEnd-chaseSource.loopStart);
+      chaseSource.stop();
+      chaseSource.disconnect();
+      chaseSource=null;
+    }
+    if(name==='menu')chaseOffset=0;
     if(name==='paused'&&song)releaseVoice(song,pauseFade);
     if(name==='menu'||name==='arrest'||name==='results')stopSong();
     if(playing&&song)playSong(song);
-    if (playing && !wasPlaying) { next=context?context.currentTime+.02:0; if (clip?.paused) clip.play().catch(()=>{}); }
-    if (name==='menu') { stopClip(); tick=0; proximity=0; }
+    if (playing && !wasPlaying && clip?.paused) clip.play().catch(()=>{});
+    if (name==='menu') stopClip();
     if (name==='menu' || name==='paused') { releaseCue(impactVoice); impactVoice=null; }
     if (name==='paused' && clip) clip.pause();
-    if (!playing) { releaseCue(sirenVoice); sirenVoice=null; clearSpeech(); }
+    if (!playing) { releaseCue(sirenVoice); sirenVoice=null; stopResident(); }
     volumes();
   }
   function configure(settings) {
     options={...options,...settings};
-    if (!options.sound) clearSpeech();
+    if (!options.sound) stopResident();
     volumes();
   }
-  return {unlock,prepareCues,busSound,event,mode,configure,setClub(value){proximity=Math.min(1,Math.max(0,value||0));volumes();}};
+  function residentDuration(line) { return cueBuffers[line]?.duration || 0; }
+  return {unlock,prepareCues,busSound,listenAt,event,mode,configure,residentDuration};
 })();

@@ -7,6 +7,12 @@
   <title>Китай-город RUN</title>
   <link rel="icon" href="assets/art/wordmark.png">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="poster.css">
+  <link rel="stylesheet" href="hud-font.css">
+  <link rel="stylesheet" href="run-hud.css">
+  <link rel="stylesheet" href="run-dialogs.css">
+  <link rel="stylesheet" href="poster-pages.css">
+  <link rel="stylesheet" href="panel-controls.css">
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -26,52 +32,79 @@
   </svg>
   <main id="stage" data-mode="menu">
     <canvas id="game" aria-label="Трёхмерная трасса Китай-города"></canvas>
-    <section id="home" class="home" aria-label="Главное меню">
-      <div class="cover"></div>
-      <header class="mast">
-        <div class="place"><span class="metro-mark" aria-hidden="true">М</span><span>Москва <b>/</b> Китай-город</span></div>
-        <button id="mute" class="icon-btn" aria-label="Выключить звук" title="Звук"><svg><use href="#i-sound"/></svg></button>
-      </header>
-      <div class="home-content">
-        <h1><img class="wordmark" src="assets/art/wordmark.png" alt="Китай-город RUN"></h1>
-        <div class="menu-actions">
-          <button id="play" class="primary"><span class="play-triangle"></span><span id="play-label">Начать забег</span><kbd>Enter</kbd></button>
-          <div class="secondary-row">
-            <button id="records" class="secondary"><svg><use href="#i-trophy"/></svg>Рекорды</button>
-            <button id="settings" class="secondary"><svg><use href="#i-sliders"/></svg>Настройки</button>
-          </div>
-          <p id="error" role="alert" hidden></p>
+    <section id="home" class="poster-home" aria-label="Главное меню" aria-describedby="premise">
+      <div class="poster-board">
+        <div class="poster-stickers" aria-hidden="true">
+          <img class="sticker-tape" src="assets/art/sticker-tape.webp" alt="" draggable="false">
+          <img class="sticker-smile" src="assets/art/sticker-smile.webp" alt="" draggable="false">
         </div>
+        <h1 class="poster-title"><img src="assets/art/graffiti-title.webp" alt="Китай-город RUN" draggable="false"></h1>
+        <p id="premise" class="poster-sr">Управляй нефором и убегай от полиции.</p>
+        <button id="play" class="ink-link ink-play" aria-describedby="premise">
+          <span class="ink-art"><img src="assets/art/graffiti-play-clean.webp" alt="" draggable="false"><img class="ink-arrow" src="assets/art/graffiti-arrow.webp" alt="" draggable="false"></span>
+          <span id="play-label">Начать забег</span>
+        </button>
+        <button id="records" class="ink-link ink-records" aria-label="Рекорды"><img src="assets/art/graffiti-records.webp" alt="" draggable="false"></button>
+        <button id="settings" class="ink-link ink-settings" aria-label="Настройки"><img src="assets/art/graffiti-settings.webp" alt="" draggable="false"></button>
       </div>
-      <footer class="home-foot">
-        <div class="controls desktop"><span><kbd>←</kbd><kbd>→</kbd> Полоса</span><i></i><span><kbd>↑</kbd> Прыжок</span><i></i><span><kbd>↓</kbd> Подкат</span></div>
-        <div class="controls touch">Управление свайпами</div>
-        <div class="best"><svg><use href="#i-trophy"/></svg><span>Личный рекорд</span><strong id="best">0</strong></div>
-      </footer>
+      <button id="mute" class="icon-btn poster-sound" aria-label="Выключить звук" title="Звук"><svg aria-hidden="true"><use href="#i-sound"/></svg></button>
+      <p class="poster-sr">Личный рекорд <strong id="best">0</strong></p>
+      <p id="error" role="alert" hidden></p>
     </section>
     <div id="hud" hidden>
-      <div class="hud-left"><button id="pause" class="icon-btn" aria-label="Пауза"><svg><use href="#i-pause"/></svg></button><div class="street"><span class="zone-dot"></span><span id="zone"></span><small id="distance"></small></div></div>
-      <div class="hud-right">
-        <div class="score"><small id="multi">×1</small><strong id="score">0</strong></div>
-        <div class="loot"><span title="Sound Coins"><svg class="sound-coin" role="img" aria-label="Sound Coins"><use href="#i-coin"/></svg><b id="coins">0</b></span><span title="Энергетики"><svg role="img" aria-label="Энергетики"><use href="#i-energy"/></svg><b id="energy">0</b></span></div>
-        <div class="buffs" role="group" aria-label="Активные бафы">
-          <div class="buff" id="buff-magnet" hidden><svg aria-hidden="true"><use href="#i-magnet"/></svg><span>Моггнит</span><strong id="time-magnet"></strong></div>
-          <div class="buff" id="buff-hooves" hidden><svg aria-hidden="true"><use href="#i-hooves"/></svg><span>Копыта</span><strong id="time-hooves"></strong></div>
-          <div class="buff" id="buff-double" hidden><svg aria-hidden="true"><use href="#i-double"/></svg><span>×2 монеты</span><strong id="time-double"></strong></div>
+      <div class="hud-top">
+        <div class="hud-left">
+          <button id="pause" type="button" aria-label="Пауза"><img src="assets/art/hud-pause-mark.webp" alt=""></button>
+          <div class="street"><span id="zone"></span><small id="distance"></small></div>
+        </div>
+        <div class="hud-right">
+          <div class="score"><small id="multi" title="Множитель очков">×1</small><strong id="score" title="Очки за забег">0</strong></div>
+          <div class="loot">
+            <span title="Sound Coins"><img src="assets/art/hud-coin.webp" alt="Sound Coins"><b id="coins">0</b></span>
+            <span title="Энергетики"><img src="assets/art/hud-can.webp" alt="Энергетики"><b id="energy">0</b></span>
+          </div>
+        </div>
+      </div>
+      <div class="buffs" role="group" aria-label="Активные усилители">
+        <div class="buff" id="buff-magnet" hidden>
+          <div class="buff-label"><svg aria-hidden="true"><use href="#i-magnet"/></svg><span>Моггнит</span></div>
+          <div class="buff-track" aria-hidden="true"><i></i></div>
+          <progress id="time-magnet" class="poster-sr" aria-label="Остаток действия моггнита"></progress>
+        </div>
+        <div class="buff" id="buff-hooves" hidden>
+          <div class="buff-label"><img src="assets/art/hud-hooves-icon.webp" alt=""><span>Копыта</span></div>
+          <div class="buff-track" aria-hidden="true"><i></i></div>
+          <progress id="time-hooves" class="poster-sr" aria-label="Остаток действия копыт"></progress>
+        </div>
+        <div class="buff" id="buff-double" hidden>
+          <div class="buff-label"><svg aria-hidden="true"><use href="#i-double"/></svg><span>×2 монеты</span></div>
+          <div class="buff-track" aria-hidden="true"><i></i></div>
+          <progress id="time-double" class="poster-sr" aria-label="Остаток действия удвоения монет"></progress>
+        </div>
+        <div class="buff" id="buff-energy" hidden>
+          <div class="buff-label"><svg aria-hidden="true"><use href="#i-energy"/></svg><span>+1 множитель</span></div>
+          <div class="buff-track" aria-hidden="true"><i></i></div>
+          <progress id="time-energy" class="poster-sr" aria-label="Остаток действия энергетика"></progress>
         </div>
       </div>
       <div id="tip" class="tip" hidden><span class="desktop">← → &nbsp; Полоса &emsp; ↑ &nbsp; Прыжок &emsp; ↓ &nbsp; Подкат</span><span class="touch">Свайп вбок — полоса, вверх — прыжок, вниз — подкат</span></div>
       <div id="toast" class="toast" role="status" hidden></div>
+      <div id="million-sticker" role="status" hidden><span>1 000 000</span><small>очков!</small></div>
     </div>
     <div id="veil" class="veil" hidden>
       <section id="panel" class="panel" role="dialog" aria-modal="true" aria-labelledby="panel-title" tabindex="-1">
         <button id="close" class="icon-btn close" aria-label="Закрыть"><svg><use href="#i-close"/></svg></button>
-        <h2 id="panel-title"></h2>
-        <div id="panel-body"></div>
+        <div class="panel-scroll">
+          <div class="panel-column">
+            <h2 id="panel-title"></h2>
+            <div id="panel-body"></div>
+          </div>
+        </div>
       </section>
     </div>
   </main>
   <script src="js/audio.js"></script>
+  <script src="js/comic-ink.js"></script>
   <script src="js/ui.js"></script>
 </body>
 </html>

@@ -11,6 +11,33 @@
     for(const name of ['idle','walk','warn','dive']){
       if(!clips[name])throw new Error('В модели сотрудника метро отсутствует анимация '+name);
     }
+    // Bake the small stance correction once. Imported arm bones have different
+    // local axes on the two sides, so express the adjustment in model space.
+    for(const clip of [clips.idle,clips.warn]){
+      const sample=new T.AnimationMixer(template);
+      sample.clipAction(clip).play();
+      sample.setTime(0);template.updateMatrixWorld(true);
+      for(const track of clip.tracks){
+        if(!/(Left|Right)(Fore)?Arm\.quaternion$/.test(track.name))continue;
+        const bone=template.getObjectByName(track.name.split('.')[0]);
+        const sign=Math.sign(bone.getWorldPosition(new T.Vector3()).x);
+        const elbow=track.name.includes('ForeArm');
+        const axis=elbow?new T.Vector3(1,0,0):new T.Vector3(0,0,1);
+        axis.applyQuaternion(bone.parent.getWorldQuaternion(new T.Quaternion()).invert());
+        const offset=new T.Quaternion().setFromAxisAngle(axis,elbow?-.18:sign*.24);
+        const rotation=new T.Quaternion();
+        for(let i=0;i<track.values.length;i+=4){
+          rotation.fromArray(track.values,i).premultiply(offset).normalize().toArray(track.values,i);
+        }
+      }
+      sample.stopAllAction();sample.uncacheRoot(template);
+    }
+    // Horizontal travel belongs to the lane simulation. Keep the vertical
+    // movement of the recorded jump and remove its baked forward displacement.
+    const root=clips.dive.tracks.find(track=>track.name.endsWith('Hips.position'));
+    for(let i=3;i<root.values.length;i+=3){
+      root.values[i]=root.values[0];root.values[i+2]=root.values[2];
+    }
   });
 
   const person=actors.person,pose=actors.pose;
@@ -51,7 +78,7 @@
     next.enabled=true;next.setEffectiveWeight(blend);
     const duration=next.getClip().duration;
     if(state==='catch'){
-      next.time=.30+(duration-.30001)*Math.max(0,Math.min(1,amount));
+      next.time=Math.max(0,Math.min(duration-.00001,amount));
     }else if(state==='warn'){
       next.time=Math.min(duration-.00001,Math.max(0,t-rig.changed));
     }else{

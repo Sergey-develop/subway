@@ -13,33 +13,6 @@
     const r=Math.min(s-metro.entry,metro.exit-s);
     return -metro.depth/3*flights.reduce((drops,start)=>drops+clamp((r-start)/run,0,1),0);
   }
-  function display(T,kind){
-    const cv=document.createElement('canvas');cv.width=640;cv.height=388;
-    const g=cv.getContext('2d'),colors=[['#39275c','#a968bc'],['#126276','#48a9c1'],['#ecebe5','#b6c1bd']][kind];
-    const grad=g.createLinearGradient(0,0,640,390);
-    grad.addColorStop(0,colors[0]);grad.addColorStop(1,colors[1]);g.fillStyle=grad;g.fillRect(0,0,640,388);
-    g.fillStyle=kind===2?'#293b39':'#fbfcf1';
-    g.font='600 17px Arial';g.fillText('МОСКОВСКИЙ ТРАНСПОРТ',28,40);
-    if(kind===2){
-      for(let j=0;j<5;j++){
-        g.strokeStyle=['#b65f65','#6e9364','#c89a5e','#7978a4','#83a3b8'][j];g.lineWidth=7;
-        g.beginPath();g.moveTo(20,100+j*50);g.lineTo(132+j*36,100+j*50);
-        g.lineTo(222+j*38,50+j*50);g.lineTo(619,50+j*50);g.stroke();
-        for(let x=360;x<600;x+=55){g.fillStyle='#edeee8';g.beginPath();g.arc(x,50+j*50,5,0,Math.PI*2);g.fill();g.stroke();}
-      }
-      g.fillStyle='#344742';g.font='600 24px Arial';g.fillText('Линии метро',27,353);
-    }else{
-      g.save();g.globalAlpha=.52;g.strokeStyle='#e7e6dc';g.lineWidth=4;
-      for(let j=0;j<8;j++){
-        g.beginPath();g.moveTo(378,410+j*14);g.bezierCurveTo(615,280+j*13,287,100+j*11,708,75+j*13);g.stroke();
-      }
-      g.restore();
-      g.font='600 64px Arial';g.fillText(kind?'Тройка':'В ритме',27,153);g.fillText(kind?'в телефоне':'Москвы',27,220);
-      g.fillStyle='#f0eee3';g.font='23px Arial';g.fillText(kind?'Карта для поездок по городу':'Город рядом с метро',30,320);
-    }
-    const t=new T.CanvasTexture(cv);t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;
-    return new T.MeshBasicMaterial({map:t,side:T.DoubleSide,toneMapped:false});
-  }
   function palette(T,m){
     if(m.entrance)return m.entrance;
     const loader=new T.TextureLoader(),art=global.KGEntranceArt;
@@ -69,9 +42,8 @@
       const tile=stone.clone();tile.emissive.set(0xaab7ac);tile.emissiveMap=stoneMap;tile.emissiveIntensity=level;return tile;
     });
     const ceiling=surface({roughness:.72,emissive:0x575a53,emissiveIntensity:.75});
-    const displays=[0,1,2].map(n=>display(T,n));
     const led=new T.MeshBasicMaterial({color:0xffffff,side:T.DoubleSide,toneMapped:false});
-    return m.entrance={nameplate:entranceNameplate(T),stone,stairLight,ceiling,black,steel,panel,env,displays,led};
+    return m.entrance={nameplate:entranceNameplate(T),stone,stairLight,ceiling,black,steel,panel,env,led};
   }
   // Circular cross sections stay aligned through the elbows of a handrail.
   function tube(b,mat,path,r){
@@ -222,7 +194,7 @@
       b.quad(frame,[...mark(i,.12),...mark(i,-.12),...mark(j,-.12),...mark(j,.12)],'#a62c2c');
     }
   }
-  function dress({T,b,m,station,s,group,ground,metro}){
+  function dress({T,b,m,station,s,group,ground,metro,posterLightbox}){
     const mat=palette(T,m), north=s<metro.lower, dir=north?1:-1;
     const relative=at=>north?at-metro.entry:metro.exit-at;
     const zAt=r=>north?s-metro.entry-r:s-metro.exit+r;
@@ -319,12 +291,9 @@
     for(const r of [17.6,24.5,29.3]){
       const z=zAt(r);if(z>0||z<=-16)continue;
       for(const side of [-1,1]){
-        const x=side<0?left:width(r),y=ground(s-z)+1.63,w=2.03;
-        b.box(m.solid,x-side*.07,y,z,.16,1.28,w+.12,'#9fa7a7');
+        const wall=side<0?left:width(r),center=ground(s-z)+1.67;
         const sequence=r>25?2:r>20?1:0;
-        const face=mat.displays[(sequence+(side>0?1:0))%mat.displays.length];
-        const at=x-side*.16;
-        b.quad(face,[at,y-.57,z-side*w/2,at,y-.57,z+side*w/2,at,y+.57,z+side*w/2,at,y+.57,z-side*w/2]);
+        posterLightbox(b,m,station,side,wall,z,center,(sequence+(side>0?1:0))%3);
       }
     }
   }

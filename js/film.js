@@ -41,7 +41,7 @@
       vec3 c=texture2D(sceneLight,uvScreen).rgb;
       vec3 tight=texture2D(nearGlow,uvScreen).rgb;
       vec3 broad=texture2D(farGlow,uvScreen).rgb;
-      c+=(tight*.19+broad*mix(.24,.16,underground))*vec3(1.05,1.,.965);
+      c+=(tight*mix(.09,.19,underground)+broad*mix(.085,.16,underground))*vec3(1.05,1.,.965);
       gl_FragColor=vec4(c,1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -49,12 +49,12 @@
       float l=dot(c,vec3(.2126,.7152,.0722));
       float chroma=max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b));
       // Favour muted surfaces. Already saturated cans and signage need less lift.
-      c=mix(vec3(l),c,1.+mix(.23,.14,underground)*(1.-smoothstep(.2,.8,chroma)));
-      c+=.28*(c-.45)*c*(1.-c);
+      c=mix(vec3(l),c,1.+mix(.025,.14,underground)*(1.-smoothstep(.2,.8,chroma)));
+      c+=mix(.07,.28,underground)*(c-.45)*c*(1.-c);
       float shadows=(1.-smoothstep(.12,.56,l))*smoothstep(.015,.16,l);
       float sun=smoothstep(.32,.68,l)*(1.-smoothstep(.81,1.,l));
-      c+=mix(vec3(.012,-.010,.029),vec3(.003,-.002,.015),underground)*shadows;
-      c+=vec3(.031,.004,-.016)*sun*(1.-.74*underground);
+      c+=mix(vec3(-.002,.001,.004),vec3(.003,-.002,.015),underground)*shadows;
+      c+=vec3(.008,.002,-.004)*sun;
       vec2 edge=uvScreen*(1.-uvScreen);
       float corners=1.-clamp(16.*edge.x*edge.y,0.,1.);
       c*=1.-.078*corners*corners;
@@ -108,7 +108,7 @@
     function setQuality(value){
       quality=value;
       const economy=quality==='low'||!canBloom;
-      canvas.style.filter=economy?'saturate(1.13) contrast(1.04)':'';
+      canvas.style.filter='';
       if(economy&&worldTarget){
         for(const t of [worldTarget,bright,across,soft,wide])t.dispose();
         for(const m of [pre,blur,grade])m.dispose();
@@ -124,15 +124,17 @@
       blur.uniforms.stepUV.value.set(x/from.width,y/from.height);
       pass(blur,into);
     }
-    function draw(scene,camera,underground,clock,motion){
+    function draw(scene,camera,underground,clock,motion,afterScene){
       if(quality==='low'||!canBloom){
         renderer.render(scene,camera);
+        afterScene?.(renderer,scene,camera);
         stats.calls=renderer.info.render.calls;stats.triangles=renderer.info.render.triangles;
         return;
       }
       prepare();resize();
       renderer.setRenderTarget(worldTarget);
       renderer.render(scene,camera);
+      afterScene?.(renderer,scene,camera);
       stats.calls=renderer.info.render.calls+6;stats.triangles=renderer.info.render.triangles+6;
       const spread=Math.max(.65,Math.min(1.85,Math.min(lastW,lastH)/620));
       pre.uniforms.source.value=worldTarget.texture;pre.uniforms.stepUV.value.set(1/lastW,1/lastH);

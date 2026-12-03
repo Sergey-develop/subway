@@ -4,11 +4,12 @@
 
   const LANES = [-2.7, 0, 2.7];
   const DRAW_AHEAD = 110;
-  const START_SPEED = 8;
+  const COURSE_START = 548;
+  const runDistance=coursePosition=>Math.max(0,coursePosition-COURSE_START);
+  const START_SPEED = 9.3;
   const MAX_SPEED = 28;
-  function speedAt(distance) {
-    const progress = Math.max(0, distance) / 440;
-    return START_SPEED + (MAX_SPEED - START_SPEED) * (1 - Math.exp(-progress) * (1 + .88*progress));
+  function speedAt(coursePosition) {
+    return MAX_SPEED - (MAX_SPEED - START_SPEED) * Math.exp(-runDistance(coursePosition)/510);
   }
   const STEP = 1 / 90;
   const ROOF = 2.65;
@@ -19,7 +20,7 @@
   const JUMP_SPEED = 8.15, HOOF_JUMP_SPEED = 12.35;
   const carRoofProfile=[[-2.15,.72],[-1.60,.79],[-1.25,1.02],[-.83,1.32],[-.49,1.45],
     [-.10,1.46],[.40,1.46],[.76,1.41],[1.00,1.34],[1.24,1.16],[1.48,.93],[2.15,.84]];
-  const BUFF_SECONDS = Object.freeze({magnet:12,hooves:16,double:14});
+  const BUFF_SECONDS = Object.freeze({magnet:12,hooves:16,double:14,energy:6.5});
   const BUFF_ORDER = ['magnet','double','hooves'];
   const pickupTypes = ['coin','energy',...BUFF_ORDER];
   const clamp = (x, low, high) => Math.min(high, Math.max(low, x));
@@ -50,7 +51,8 @@
     }
   });
   const defaults = {quality: 'auto', density: 0.72, events: 0.65, npcs: 0.7, skin: 0};
-  const METRO_DIVE_TIME=2.4;
+  const METRO_DIVE_TIME=1.65;
+  const METRO_AIM=.32, METRO_LAND=.89;
 
   // Half-width, half-length along the route, height and type of impact.
   const shapes = {
@@ -60,7 +62,9 @@
     planter: [0.95, 0.55, 0.91, 'soft'], bollard: [0.30, 0.30, 0.76, 'soft'],
     chain: [1.08, 0.22, 0.74, 'soft'], bench: [1.04, 0.42, 0.87, 'soft'],
     bar: [1.10, 0.26, 1.45, 'bar'], passenger: [0.34, 0.30, 1.68, 'soft'],
-    metro: [0.36, 0.30, 1.74, 'soft'], wetFloor:[0.18,.19,.61,'soft'],serviceCart:[.34,.46,.88,'soft']
+    metro: [0.36, 0.30, 1.74, 'soft'], wetFloor:[0.18,.19,.61,'soft'],serviceCart:[.34,.46,.88,'soft'],
+    vending:[.68,.46,2.13,'hard'], scissorGate:[1.04,.24,1.08,'soft'],
+    deliveryTrolley:[.47,.43,1.23,'soft']
   };
   const streetProps = ['fence','block','dome','bin','planter','bollard','chain','bench','car','bar'];
   const parkProps = ['bench','planter','fence','dome','chain','bar'];
@@ -77,8 +81,12 @@
   }
 
   function makeRoute(seed) {
-    return {rnd: randomFrom(seed), index: 0, safe: 1, next: 26, end: 0, nextBuff: 55, buffIndex: 0};
+    return {rnd: randomFrom(seed), index: 0, safe: 1, next: COURSE_START+18, end: COURSE_START,
+      nextBuff: COURSE_START+55, buffIndex: 0, nextStationFixture:COURSE_START,stationFixtures:0,
+      nextInspector:COURSE_START+48, nextAction:COURSE_START+78, actionIndex:0};
   }
+
+  const approachDistance=e=>e.behavior==='incoming'?(e.brisk?8.2:2.4):0;
 
   function nextRow(route, zoneAt, settings, turnstileDistance=global.KGWorld?.turnstileDistance,
     onEntryStairs=global.KGWorld?.onEntryStairs) {
@@ -86,14 +94,16 @@
     const pick = a => a[Math.floor(rnd() * a.length)];
     const s = route.next, n = route.index++;
     const old = route.safe;
-    const safe = n === 0 || rnd() < 0.27 ? old : pick([old - 1, old + 1].filter(i => between(i, 0, 2)));
     const zone = zoneAt(s).id;
+    const density = clamp(Number(settings.density ?? defaults.density), 0, 1);
+    const pressure=density*(.45+.55*clamp(runDistance(s)/500,0,1));
+    const adjacent=[old-1,old+1].filter(i=>between(i,0,2));
+    const safe = n === 0 ? (zone==='metro'?pick(adjacent):old) : rnd()<.27-.18*pressure ? old : pick(adjacent);
     const side = [0,1,2].filter(lane => lane !== safe);
     if (rnd() < 0.5) side.reverse();
     const objects = [];
     function add(type,lane,at,extra){objects.push(Object.assign({type,lane,s:at},extra));}
     const held = new Set();
-    const density = clamp(Number(settings.density ?? defaults.density), 0, 1);
     const crowd = clamp(Number(settings.npcs ?? defaults.npcs), 0, 1);
 
     // The full ramp and bus lie within this row's longitudinal reservation.
@@ -110,58 +120,91 @@
       held.add(lane);pattern='roof';
     }
     const underground=zone==='metro';
+    const flatHall=underground && (!onEntryStairs || ![-9,0,9].some(offset=>onEntryStairs(s+offset)));
+    const rushSpace=flatHall && s-route.end>9+speedAt(s)*.58;
+    if(flatHall && s>=route.nextStationFixture && (!turnstileDistance || turnstileDistance(s)>6)){
+      const fixture=route.stationFixtures++%2===0?'scissorGate':'vending';
+      const lane=fixture==='scissorGate'&&side.includes(1)?1:side.find(lane=>lane!==1);
+      const sideSign=Math.sign(LANES[lane]);
+      add(fixture,lane,s,fixture==='vending'?{x:LANES[lane]+sideSign*.32,yaw:-sideSign*.12}:{});
+      held.add(lane);
+      route.nextStationFixture=s+30+(1-density)*30+rnd()*9;
+    }
     const withPeople=n>1 && rnd()<crowd*(underground?1.26:zone==='park'?.31:.16);
     if (withPeople && !rooftop) {
-      const role = underground && rnd() < 0.46 ? 'metro' : 'passenger';
-      const cross = Math.abs(side[0] - side[1]) === 1 && (role === 'metro' || rnd() < 0.56);
-      const behavior = cross ? 'cross' : role === 'passenger' && rnd() < 0.55 ? 'incoming' : 'stand';
-      add(role,side[0],s,{to:cross?side[1]:side[0],behavior,variant:n%6});
-      held.add(side[0]);
+      const lane=side.find(lane=>!held.has(lane));
+      const role = 'passenger';
+      const cross = !held.size && Math.abs(side[0] - side[1]) === 1 && rnd() < 0.48;
+      const behavior = cross ? 'cross' : role === 'passenger' && rnd() < (underground?.91:.55) ? 'incoming' : 'stand';
+      add(role,lane,s,{to:cross?side[1]:lane,behavior,brisk:rushSpace&&behavior==='incoming',variant:n%6});
+      held.add(lane);
       if (cross) held.add(side[1]);
       pattern=cross?'crossing':'pedestrians';
     }
     const props = zone === 'park' ? parkProps : zone === 'wall' ? wallProps : streetProps;
-    function metroSide(lane,at,preferPerson){
+    function metroSide(lane,at,preferPerson,allowRush=true){
       if(crowd>0 && (preferPerson||lane===1) && rnd()<crowd*.89){
-        add('passenger',lane,at,{to:lane,behavior:rnd()<.42?'incoming':'stand',variant:(n+2)%6});
+        const incoming=rnd()<.78;
+        add('passenger',lane,at,{to:lane,behavior:incoming?'incoming':'stand',brisk:rushSpace&&incoming&&allowRush,variant:(n+2)%6});
+      }else if(flatHall){
+        if(density<.35 && rnd()>.48+density)return;
+        add(pick(lane===1?['serviceCart','deliveryTrolley','scissorGate']:
+          ['wetFloor','serviceCart','deliveryTrolley']),lane,at);
       }else if(lane!==1 && rnd()<.53){
         add(rnd()<.70?'wetFloor':'serviceCart',lane,at);
       }
     }
     for (const lane of side) {
       if (held.has(lane)) continue;
-      if (held.size && (n===0 || rnd()>0.48+density*0.49)) continue;
+      if (held.size && (n===0 || rnd()>(flatHall?.69:.48)+density*.49)) continue;
       if(underground)metroSide(lane,s,false);
       else add(n===0?'block':pick(props),lane,s);
       held.add(lane);
     }
     // Two short gates can share an escape lane. In the metro a second person,
     // bin or low barrier reads as a group rather than another isolated row.
-    const paired=n>1 && !rooftop && zoneAt(s+9).id===zone && rnd()<(underground?.62:.17)*(.48+density);
+    const paired=n>1 && !rooftop && zoneAt(s+9).id===zone && rnd()<(underground?.74:.17)*(.48+density);
     if (paired) {
       const lane=side[1], at=s+6+rnd()*1.8;
-      if(underground)metroSide(lane,at,true);
+      if(underground){
+        // A second brisk passenger needs enough runway to clear the first fixture.
+        const clearRunway=!objects.some(e=>e.lane===lane||e.to===lane);
+        metroSide(lane,at,true,clearRunway);
+      }
       else add(pick(['block','dome','bollard']),lane,at);
       pattern=underground?'metroPair':'stagger';
     }
 
-    // Let the fixed turnstiles supply this beat of the route. An NPC crossing
-    // laterally directly through the metal cabinets would be hard to read.
-    if(underground && turnstileDistance){
-      for(let i=objects.length-1;i>=0;i--){
-        const e=objects[i];
-        const extra=e.behavior==='incoming'?2.4:0;
-        if(e.lift===undefined && turnstileDistance(e.s)<2+shapes[e.type][1]+extra){
-          objects.splice(i,1);pattern='turnstiles';
-        }
-      }
-    }
     // Keep an ordinary escape lane open throughout the oncoming traffic sequence.
     const traffic=global.KGTraffic,period=global.KGWorld?.period;
+    const clearance=Math.max(11,speedAt(s)*1.23);
+    const openSection=!rooftop && zoneAt(s-clearance).id===zone && zoneAt(s+clearance).id===zone &&
+      (!underground || (flatHall && (!turnstileDistance || turnstileDistance(s)>clearance+2))) &&
+      !(onEntryStairs && [s-clearance,s,s+clearance].some(onEntryStairs)) &&
+      !(traffic && period && [0,1,2].some(l=>traffic.reserved(s,period,clearance,l)));
+    if(openSection && flatHall && crowd>0 && s>=route.nextInspector){
+      // The employee has his own row: the runner can dodge to either neighbouring lane.
+      objects.length=0;
+      const flank=rnd()<.5?0:2;
+      add('metro',flank,s,{x:LANES[flank]*.56,behavior:'intercept',variant:n%6});
+      route.nextInspector=s+65+(1-crowd)*150+rnd()*40;
+      pattern='inspector';
+    }else if(openSection && density>.15 && s>=route.nextAction){
+      objects.length=0;
+      const underBar=!underground && route.actionIndex%2===1;
+      for(const lane of [0,1,2]){
+        const type=underBar?(lane===safe?'bar':'fence'):
+          underground?(lane===safe?'scissorGate':'serviceCart'):(lane===safe?'block':pick(['chain','bench','fence']));
+        add(type,lane,s);
+      }
+      route.actionIndex++;
+      route.nextAction=s+speedAt(s)*(3.1+(1-density)*5+rnd()*1.4);
+      pattern=underBar?'duckRow':'jumpRow';
+    }
     if(traffic&&period){
       for(let i=objects.length-1;i>=0;i--){
         const e=objects[i],half=e.type==='ramp'?RAMP_LENGTH/2:shapes[e.type][1];
-        const margin=half+3+(e.behavior==='incoming'?2.4:0);
+        const margin=half+3+approachDistance(e);
         if(traffic.reserved(e.s,period,margin,e.lane)||
            (e.behavior==='cross'&&traffic.reserved(e.s,period,margin,e.to)))objects.splice(i,1);
       }
@@ -177,11 +220,26 @@
     let flightWalker=false;
     for(let i=objects.length-1;i>=0;i--){
       const e=objects[i],half=e.lift!==undefined?.32:e.type==='ramp'?RAMP_LENGTH/2:shapes[e.type][1];
-      if(!touchesFlight(e.s,half,e.behavior==='incoming'?2.4:0))continue;
+      if(!touchesFlight(e.s,half,approachDistance(e)))continue;
       if(!flightWalker && e.type==='passenger' && e.lane!==1 && e.lane!==safe){
-        e.to=e.lane;e.behavior='incoming';flightWalker=true;
+        e.to=e.lane;e.behavior='incoming';e.brisk=false;flightWalker=true;
       }else objects.splice(i,1);
       pattern='entryFlight';
+    }
+
+    // Let the fixed turnstiles supply this beat of the route. An NPC crossing
+    // laterally directly through the metal cabinets would be hard to read.
+    if(underground && turnstileDistance){
+      for(let i=objects.length-1;i>=0;i--){
+        const e=objects[i];
+        const extra=approachDistance(e);
+        const gateOffset=global.KGWorld?.passageGateOffset?.(e.s)??Infinity;
+        const jumpSpace=speedAt(e.s)*.55;
+        if(e.lift===undefined && (turnstileDistance(e.s)<2+shapes[e.type][1]+extra ||
+          Math.abs(gateOffset)<jumpSpace+shapes[e.type][1]+extra)){
+          objects.splice(i,1);pattern='turnstiles';
+        }
+      }
     }
 
     // Calculate the actual swept longitudinal interval (including people walking
@@ -191,7 +249,7 @@
     for (const e of objects) {
       if(e.lift!==undefined)continue;
       const half=(e.type==='ramp'?RAMP_LENGTH/2:shapes[e.type][1])+.20;
-      front=Math.min(front,e.s-half-(e.behavior==='incoming'?2.4:0));
+      front=Math.min(front,e.s-half-approachDistance(e));
       end=Math.max(end,e.s+half);
     }
     // The safe ribbon sweeps from the previous aisle in the clear interval.
@@ -207,6 +265,7 @@
     const energy=n%4===0 || rnd()<.25;
     for(let i=0;i<count;i++){
       const at=mix(start,tail,i/(count-1));
+      if(pattern==='inspector'||(traffic&&period&&traffic.inSmoke(at,period)))continue;
       if(touchesFlight(at,.40))continue;
       // Only a single available pickup on a nearby landing, well clear of the
       // carriageway above the portal and the central pedestrian handrail.
@@ -217,16 +276,32 @@
         type=BUFF_ORDER[route.buffIndex++%BUFF_ORDER.length];
         route.nextBuff=at+Math.max(54,speedAt(at)*4.1);
       }
-      add(type,safe,at,{lift:.95,x:mix(LANES[old],LANES[safe],t)});
+      const gateOffset=global.KGWorld?.passageGateOffset?.(at)??Infinity;
+      const jumpArc=clamp(1-(gateOffset/(speedAt(at)*.36))**2,0,1);
+      const hurdleArc=pattern==='jumpRow'?clamp(1-((at-s)/(speedAt(s)*.31))**2,0,1):0;
+      add(type,safe,at,{lift:pattern==='duckRow'?.68:.95+1.10*hurdleArc+1.35*jumpArc,x:mix(LANES[old],LANES[safe],t)});
     }
     route.safe = safe;
     route.end=end;
-    const reactionAndTravel=Math.max(20,speedAt(end+40))*.73;
-    route.next=end+reactionAndTravel+6.65+(1-density)*(underground?5:10)+rnd()*3.8;
+    const reactionAndTravel=Math.max(14,speedAt(end+40))*(.79-.19*pressure);
+    if(flatHall){
+      // Leave space for an approaching passenger, then a speed-scaled window
+      // to read the next opening and move one lane before the first contact.
+      route.next=end+4+speedAt(end+40)*(.57+.23*(1-density))+(1-density)*3.5+rnd()*2.2;
+    }else{
+      route.next=end+reactionAndTravel+6.65+(1-density)*(underground?5:10)+rnd()*2.8;
+    }
     return {s,safe,old,zone,objects,front,end,pattern};
   }
 
-  function npcMotion(e, distance) {
+  function npcMotion(e, distance, clock=0) {
+    if(e.behavior==='intercept'){
+      const age=e.diveAt===undefined?0:Math.max(0,clock-e.diveAt);
+      const travel=smooth(clamp((age-METRO_AIM)/(METRO_LAND-METRO_AIM),0,1));
+      const target=e.diveX??e.x;
+      return {x:mix(e.x,target,travel),s:e.s,direction:Math.sign(target-e.x),
+        action:e.diveAt===undefined?'idle':age<METRO_AIM?'warn':'catch'};
+    }
     const left = e.s - distance;
     if (e.behavior === 'cross') {
       // Express the warning and the crossing in seconds. A passenger walking
@@ -241,8 +316,9 @@
       };
     }
     const walk = e.behavior === 'incoming';
-    const progress=clamp((32-left)/32,0,1);
-    const s=e.s-(walk?progress*2.4:0);
+    const span=e.brisk?speedAt(e.s)*2.8:32;
+    const progress=clamp(1-left/span,0,1);
+    const s=e.s-progress*approachDistance(e);
     return {x:LANES[e.lane],s,action:walk&&progress>0&&progress<1?'walk':'idle',direction:0};
   }
 
@@ -329,33 +405,46 @@
   function create(canvas, callbacks = {}, initialSettings = {}) {
     const T = global.THREE, worldModule = global.KGWorld, actors = global.KGActors;
     const cfg = Object.assign({}, defaults, initialSettings);
-    const emit = (name, data = {}) => callbacks.onEvent?.(name, data);
+    function emit(name,data={}){
+      if(name==='chaseStart'||name==='hit'||name==='arrest'){
+        const actor=name==='arrest'&&arrestCatcher?arrestCatcher.mesh:cops[0];
+        const p=actor.position;
+        // Freeze the mouth position in route coordinates before the scene recentres.
+        data={...data,speaker:{s:renderDistance-p.z,y:p.y+1.58,
+          x:roadLine(renderDistance)+p.x-p.z*roadSlope(renderDistance)}};
+      }
+      callbacks.onEvent?.(name,data);
+    }
     const ground = (d, x) => worldModule.ground(d, x);
+    const cameraGround=worldModule.cameraGround || ground;
     const roadLine=worldModule.roadLine||(()=>0),roadSlope=worldModule.roadSlope||(()=>0);
     const zoneAt = d => worldModule.zone(d);
-    const renderer = new T.WebGLRenderer({canvas, antialias: cfg.quality === 'high', alpha: false, powerPreference: 'high-performance'});
+    const renderer = new T.WebGLRenderer({canvas, antialias: cfg.quality !== 'low', alpha: false, powerPreference: 'high-performance'});
     if ('outputColorSpace' in renderer) renderer.outputColorSpace = T.SRGBColorSpace;
     renderer.toneMapping = T.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.0;
     const film=global.KGFilm?.create(T,renderer);
     const scene = new T.Scene();
-    const sunsetFog=new T.Color(0xa17791), tunnelFog=new T.Color(0x333044);
+    const sunsetFog=new T.Color(0xb6b8b5), tunnelFog=new T.Color(0x333044);
     const vaporHaze=new T.Color(0xaa9aa1);
-    const sunsetSky=new T.Color(0x9a758f), tunnelSky=new T.Color(0x292738);
-    const skyLight=new T.Color(0xbcaee3), hallLight=new T.Color(0xa8adc7);
-    const bounce=new T.Color(0x846382), hallBounce=new T.Color(0x72657c);
-    const streetSun=new T.Color(0xffac80), hallSun=new T.Color(0xbccae4);
-    const streetRim=new T.Color(0xc8b7ef), hallRim=new T.Color(0xcac7ed);
+    const sunsetSky=new T.Color(0x9aaab7), tunnelSky=new T.Color(0x292738);
+    const skyLight=new T.Color(0xe5edfa), hallLight=new T.Color(0xa8adc7);
+    const bounce=new T.Color(0xb7afa2), hallBounce=new T.Color(0x72657c);
+    const streetSun=new T.Color(0xffedcf), hallSun=new T.Color(0xbccae4);
+    const streetRim=new T.Color(0xe7edf5), hallRim=new T.Color(0xcac7ed);
     scene.background = sunsetSky.clone();
     scene.fog = new T.Fog(sunsetFog, 32, 127);
     const camera = new T.PerspectiveCamera(57, 1, 0.12, 145);
     const hemi = new T.HemisphereLight(skyLight, bounce, 1.12);
     const sun = new T.DirectionalLight(streetSun, 1.60);
-    sun.position.set(-18, 12, -32);
+    sun.position.set(-18, 28, -32);
     const rim = new T.DirectionalLight(streetRim, .90);
     rim.position.set(6, 6, 7);
     scene.add(hemi, sun, rim);
     let lastShadow=-Infinity;
+    const desktopShadows=Boolean(global.matchMedia?.('(pointer: fine)').matches)
+      && renderer.capabilities?.maxTextureSize>=8192;
+    let autoShadows=desktopShadows;
     if(renderer.shadowMap&&sun.shadow){
       renderer.shadowMap.type=T.PCFShadowMap;
       sun.target.position.set(0,0,-13);scene.add(sun.target);
@@ -371,7 +460,10 @@
     const city = worldModule.create(scene, {onEvent: emit});
     const parkedBusPosition=new T.Vector3();
     const traffic = global.KGTraffic.create({T,actors,world:worldModule,scene,lanes:LANES});
+    for(const light of scene.children)if(light.isLight)light.layers.enable(global.KGTraffic.smokeLayer);
     const speedStreaks=makeSpeedStreaks(T);
+    const comic=global.KGComicInk(T);
+    scene.add(comic.sprite);
     scene.add(speedStreaks);
     const group = new T.Group();
     const live = [], free = new Map(), runners = new Map();
@@ -420,12 +512,14 @@
       cops.push(model);
     }
     let runner, mode = 'menu', stats, route, position, lane, px, py, vy, grounded, slide, clock;
-    let scoreFloat, combo, boost, heat, invincible, cameraHit, caughtTime, million,arrestCatcher;
+    let scoreFloat, combo, heat, invincible, cameraHit, caughtTime, million,arrestCatcher;
     let supportY, cameraBase, cameraX, cameraFacing, chaseDepth, lastZone, lastStats, actionBuffer;
     let speedFov=0, cameraBank=0, landingSpeed=0, landingDepth=0, landingAt=-Infinity;
     let stride=0,renderDistance=0;
+    let poseFrame=-1, poseAction='', poseTime=0, poseAmount=0;
     const previousStep={distance:0,x:0,y:0,time:0,stride:0};
     let launchSpeed=JUMP_SPEED, trafficFall=false, fallSide=1, deckSupport=null, carSlow=0;
+    let grazeTime=0;
 
     let pixelRatio = 1, qualityBad = 0, qualityGood = 0, dtCarry = 0, lastFrame = 0, raf = 0;
     let width = 0, height = 0, narrow = 0;
@@ -436,8 +530,8 @@
     const crowdMember = e => e.type === 'passenger' || e.type === 'metro';
 
     function emptyStats() {
-      const zone = zoneAt(0);
-      return {score:0, distance:0, coins:0, energy:0, buffs:{magnet:0,hooves:0,double:0}, multiplier:1, zone:zone.name, zoneId:zone.id,
+      const zone = zoneAt(COURSE_START);
+      return {score:0, distance:0, coins:0, energy:0, buffs:{magnet:0,hooves:0,double:0,energy:0}, buffDurations:BUFF_SECONDS, multiplier:1, zone:zone.name, zoneId:zone.id,
         speed:0, clubGain:0, heat:0};
     }
     stats = emptyStats();
@@ -446,17 +540,20 @@
       callbacks.onState?.(next, {...stats});
     }
     function setSettings(next) {
-      const hadShadows=cfg.quality==='high';
+      const previousQuality=cfg.quality;
       Object.assign(cfg,next);
-      if(hadShadows!==(cfg.quality==='high'))preparedQuality=undefined;
+      if(previousQuality!==cfg.quality){
+        preparedQuality=undefined;
+        if(cfg.quality==='auto')autoShadows=desktopShadows;
+      }
       const autoEconomy = cfg.quality === 'auto';
       film?.setQuality(autoEconomy ? 'low' : cfg.quality);
       city.setSettings?.(cfg);
       if(renderer.shadowMap&&sun.shadow){
-        renderer.shadowMap.enabled=!autoEconomy && cfg.quality!=='low';sun.castShadow=renderer.shadowMap.enabled;
+        renderer.shadowMap.enabled=cfg.quality==='high'||(autoEconomy&&autoShadows);sun.castShadow=renderer.shadowMap.enabled;
         lastShadow=-Infinity;sun.shadow.needsUpdate=true;
       }
-      const cap = autoEconomy || cfg.quality === 'low' ? 0.95 : cfg.quality === 'high' ? 1.8 : 1.45;
+      const cap = cfg.quality === 'low' ? .95 : cfg.quality === 'high' ? 1.8 : 1.45;
       pixelRatio = Math.min(global.devicePixelRatio || 1, cap);
       renderer.setPixelRatio(pixelRatio);
       resize();
@@ -466,7 +563,7 @@
       const h = Math.max(1, canvas.clientHeight || global.innerHeight);
       width = w; height = h;
       if (cfg.quality !== 'high') {
-        const budget = Math.sqrt(1100000 / (w * h));
+        const budget = Math.sqrt((cfg.quality==='low'?1100000:2100000) / (w * h));
         pixelRatio = Math.min(pixelRatio, budget);
         renderer.setPixelRatio(pixelRatio);
       }
@@ -516,6 +613,7 @@
       const variant = Number(cfg.skin) || 0;
       if (!runners.has(variant)) {
         const model = actors.person('runner',variant);
+        model.traverse(part=>part.layers.enable(global.KGTraffic.smokeLayer));
         runners.set(variant,model);
         scene.add(model);
       }
@@ -592,13 +690,13 @@
         }
         pickRunner();
         if(pickupLights&&!pickupLights.instanceColor)pickupLights.setColorAt(0,pickupColors.coin);
-        for(const node of [runner,...cops,shadows,pickupLights,traffic.root,speedStreaks])if(node)await visit(node);
+        for(const node of [runner,...cops,shadows,pickupLights,traffic.root,speedStreaks,comic.sprite])if(node)await visit(node);
       } finally {
         scene.add(...lights);
         renderer.setRenderTarget(oldTarget);renderer.setViewport(viewport);
       }
       // Exercise the postprocessing path too, including its render targets and shaders.
-      if(film)film.draw(scene,camera,0,0,false);else renderer.render(scene,camera);
+      traffic.primeSmoke(renderer,scene,camera,film);
       if(gl.fenceSync){
         const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
         if(!fence)throw new Error('Не удалось подготовить WebGL');
@@ -612,7 +710,7 @@
       onProgress(1);
     }
     function prepare(onProgress=()=>{}){
-      const quality=cfg.quality==='high'?'high':'economy';
+      const quality=cfg.quality+(sun.castShadow?'-shadows':'');
       if(preparedQuality===quality)return Promise.resolve();
       if(!preparing){
         preparing=prepareRoute(onProgress).then(()=>{preparedQuality=quality;})
@@ -623,27 +721,29 @@
     function start(seed) {
       while (live.length) recycle(live.length-1);
       route = makeRoute(Number.isFinite(seed) ? seed : (Math.random() * 4294967296) >>> 0);
-      position = px = vy = slide = clock = scoreFloat = boost = heat = invincible = 0;
+      position=COURSE_START;
+      comic.clear();poseFrame=-1;
+      px = vy = slide = clock = scoreFloat = heat = invincible = 0;
       combo = cameraHit = caughtTime = cameraX = cameraFacing = lastStats = actionBuffer = 0;
       arrestCatcher=null;
       speedFov=cameraBank=landingSpeed=landingDepth=0;landingAt=-Infinity;
-      launchSpeed=JUMP_SPEED;trafficFall=false;deckSupport=null;carSlow=0;traffic.reset();
-      chaseDepth = mix(2.6,1.8,narrow); underground = 0;
+      launchSpeed=JUMP_SPEED;trafficFall=false;deckSupport=null;carSlow=grazeTime=0;traffic.reset();
+      chaseDepth = mix(2.6,1.8,narrow); underground = worldModule.underground?.(position)??1;
       for(const path of pursuitPaths)Object.assign(path,{bus:null,lift:0,fall:0});
       lane = 1;
-      py = supportY = cameraBase = ground(0,0);
+      py = supportY = cameraBase = ground(position,0);
       stride=0;
       rememberPose();
-      lastZone = zoneAt(0).id;
+      lastZone = zoneAt(position).id;
       million = false; grounded = true;
       stats = emptyStats();
       stats.speed = START_SPEED;
       pickRunner();
-      runner.userData.updateSpeedTrail?.(0,0,false,true,0);
+      runner.userData.updateSpeedTrail?.(0,0,false,true,position);
       city.reset?.();
       city.setSettings?.(cfg);
-      spawn({type:'coin',lane:1,s:6,lift:.95});
-      spawn({type:'hooves',lane:1,s:10.9,lift:.95});
+      spawn({type:'coin',lane:1,s:position+6,lift:.95});
+      spawn({type:'hooves',lane:1,s:position+10.9,lift:.95});
       fill();
       resize();
       change('running');
@@ -651,6 +751,7 @@
       poseScene(0);
       // Draw a real frame synchronously so startup failures can reach the menu.
       drawFrame();
+      emit('chaseStart');
       schedule(true);
     }
     function pause() {
@@ -679,6 +780,7 @@
       grounded = false;
       deckSupport = null;
       actionBuffer = 0;
+      comic.start('jump',clock);
       emit('jump');
     }
     function action(name) {
@@ -687,23 +789,26 @@
         const next = clamp(lane + (name === 'left' ? -1 : 1),0,2);
         if (next === lane) return false;
         lane = next;
+        comic.start('lane',clock,name==='left'?-1:1);
         emit('lane',{lane});
       } else if (name === 'jump') {
         if (grounded) jump(); else actionBuffer = 0.13;
       } else if (name === 'slide') {
         if (!grounded) vy = Math.min(vy,-10.3);
+        if(slide<=0)comic.start('slide',clock);
         slide = 0.85;
         emit('slide');
       } else return false;
       return true;
     }
     function arrest(employee=null) {
+      comic.start('hit',clock);
       arrestCatcher=employee;
       caughtTime = 0;
       vy = Math.min(0,vy);
       cameraHit = 0.85;
       stats.score = Math.floor(scoreFloat);
-      stats.distance = Math.floor(position);
+      stats.distance = Math.floor(runDistance(position));
       change('arrest');
       emit('arrest',{...stats});
     }
@@ -711,24 +816,45 @@
       e.hit = true;
       if (invincible > 0) return;
       const fatal = shapes[e.type][3] === 'hard' || heat > 0.30;
-      if(e.type==='metro' && e.diveAt===undefined)e.diveAt=clock;
       if (fatal) { arrest(e.type==='metro'?e:null); return; }
+      stumble(e.type);
+    }
+    function stumble(type) {
       heat = 1;
       invincible = 1.25;
-      combo = boost = 0;
+      combo = stats.buffs.energy = 0;
       cameraHit = 0.58;
-      emit('hit',{type:e.type});
+      comic.start('hit',clock);
+      emit('hit',{type});
+    }
+    function contactCar(car,oncoming){
+      car.hit=true;
+      if(invincible>0)return;
+      const offset=px-LANES[car.lane];
+      // The outside shoulder of the bumper counts as a glancing blow, too.
+      if(Math.abs(offset)>=shapes.car[0]-.22){
+        const side=Math.sign(offset);
+        if(side*(lane-car.lane)<=0)lane=clamp(car.lane+side,0,2);
+        grazeTime=1.2;
+        stumble('car');
+        return;
+      }
+      if(oncoming){
+        trafficFall=true;fallSide=offset<0?-1:1;
+        emit('hit',{type:'trafficCar'});
+      }
+      arrest();
     }
     function accept(e) {
       e.hit = true;
       e.mesh.visible = false;
-      if(BUFF_SECONDS[e.type]){
+      if(BUFF_SECONDS[e.type] && e.type!=='energy'){
         stats.buffs[e.type]=BUFF_SECONDS[e.type];
         emit('buff',{type:e.type});
         return;
       }
       combo++;
-      if (e.type === 'energy') {stats.energy++;boost=6.5;}
+      if (e.type === 'energy') {stats.energy++;stats.buffs.energy=BUFF_SECONDS.energy;}
       else stats.coins+=stats.buffs.double>0?2:1;
       scoreFloat += (e.type === 'energy' ? 160 : 45) * stats.multiplier;
       emit(e.type,{count:e.type==='coin'?stats.coins:stats.energy,x:e.mesh.position.x,y:e.mesh.position.y});
@@ -744,7 +870,9 @@
       const targetSpeed=speedAt(position);
       const onCar=grounded&&deckSupport?.type==='car';
       carSlow=approach(carSlow,onCar?1:0,onCar?16:4,dt);
-      const speed=mix(targetSpeed,Math.min(5.4,targetSpeed*.54),carSlow);
+      grazeTime=Math.max(0,grazeTime-dt);
+      const speed=mix(targetSpeed,Math.min(5.4,targetSpeed*.54),carSlow)*
+        (1-.4*smooth(clamp(grazeTime/.95,0,1)));
       stats.speed = speed;
       const pace=clamp((speed-START_SPEED)/(MAX_SPEED-START_SPEED),0,1);
       stride+=dt*mix(.85,1.04,smooth(pace));
@@ -752,11 +880,10 @@
       position += speed*dt;
       if(traffic.step(dt,position,speed,onCar?deckSupport:null))emit('smoke');
       px = approach(px,LANES[lane],13,dt);
-      for(const type of BUFF_ORDER)stats.buffs[type]=Math.max(0,stats.buffs[type]-dt);
+      for(const type in stats.buffs)stats.buffs[type]=Math.max(0,stats.buffs[type]-dt);
       heat = Math.max(0,heat - dt*0.075);
       invincible = Math.max(0,invincible-dt);
       cameraHit = Math.max(0,cameraHit-dt*1.6);
-      boost = Math.max(0,boost-dt);
       slide = Math.max(0,slide-dt);
       actionBuffer = Math.max(0,actionBuffer-dt);
       const roadY = ground(position,px);
@@ -786,13 +913,20 @@
         }
       }
       if (grounded || py <= surface+(nextDeck&&vy<=0?.11:0)) {
+        if(!grounded && vy < -4)comic.start('land',clock);
         grounded = true; py = surface; vy = 0;
         if(nextDeck?.type==='car'||nextDeck?.type==='bus')nextDeck.topContact=true;
       }
       deckSupport=grounded?nextDeck:null;
       supportY = surface;
+      const gateOffset=worldModule.passageGateOffset(position);
+      const gateHeight=worldModule.passageGateHeight(gateOffset,px);
+      if(gateHeight && py-roadY<gateHeight-.05){
+        arrest();
+        return;
+      }
       if (grounded && actionBuffer > 0) jump();
-      stats.multiplier = (Math.min(5,1 + Math.floor(combo/12)) + (boost>0 ? 1 : 0))*(stats.buffs.double>0?2:1);
+      stats.multiplier = (Math.min(5,1 + Math.floor(combo/12)) + (stats.buffs.energy>0 ? 1 : 0))*(stats.buffs.double>0?2:1);
       stats.heat = heat;
       scoreFloat += (position-prev) * 50 * stats.multiplier;
 
@@ -810,10 +944,13 @@
         if (e.s < position-11) { recycle(i); continue; }
         if(e.type==='metro' && e.diveAt===undefined && !e.hit && !e.cleared){
           const ahead=e.s-position;
-          if(ahead>=0 && ahead<=speed*.90 && Math.abs(px-LANES[e.to??e.lane])<.9)e.diveAt=clock;
+          if(ahead>=0 && ahead<=speed*1.14){
+            e.diveAt=clock;
+            e.diveX=LANES[lane];
+          }
         }
-        if (e.hit || e.cleared || Math.abs(e.s-position)>7 || e.type==='ramp') continue;
-        const motion = crowdMember(e) ? npcMotion(e,position) : null;
+        if (e.hit || e.cleared || Math.abs(e.s-position)>7+approachDistance(e) || e.type==='ramp') continue;
+        const motion = crowdMember(e) ? npcMotion(e,position,clock) : null;
         const x = motion ? motion.x : e.x ?? LANES[e.lane], s = motion ? motion.s : e.s;
         const dz = position - s, dx = Math.abs(px - x);
         const feet = py - ground(s,x);
@@ -824,9 +961,14 @@
         const shape = shapes[e.type];
         if (!shape) continue;
         const hitsCar=e.type==='car'&&feet<carTop(dz,dx)-.08&&feet+BODY_H>.12;
-        if (!e.topContact && dx < shape[0]+0.22 && Math.abs(dz)<shape[1]+0.16 && (e.type==='car'?hitsCar:blocked(e.type,feet,slide > 0))) {
+        // The vending cabinet is angled towards the flow of passengers. Test in
+        // door-local coordinates so its visible corner matches the hitbox.
+        const hitX=e.yaw?Math.abs((px-x)*Math.cos(e.yaw)+dz*Math.sin(e.yaw)):dx;
+        const hitZ=e.yaw?Math.abs((px-x)*Math.sin(e.yaw)-dz*Math.cos(e.yaw)):Math.abs(dz);
+        if (!e.topContact && hitX < shape[0]+0.22 && hitZ<shape[1]+0.16 && (e.type==='car'?hitsCar:blocked(e.type,feet,slide > 0))) {
           const onRoof=e.ramped && dx<=1.05 && feet>=busDeck.roofHeight(dz,dx)-.15;
-          if (!onRoof) collide(e);
+          if(e.type==='car')contactCar(e,false);
+          else if(!onRoof)collide(e);
           if (mode !== 'running') break;
         } else if (dz > shape[1]+0.2) {
           e.cleared = true;
@@ -846,14 +988,11 @@
         if(side>shapes.car[0]+.15)continue;
         const bodyTop=ground(position,x)+carTop(position-car.s,side);
         if(py>=bodyTop-.08)continue;
-        car.hit=true;
-        if(invincible>0)continue;
-        trafficFall=true;fallSide=px<x?-1:1;
-        emit('hit',{type:'trafficCar'});
-        arrest();return;
+        contactCar(car,true);
+        if(mode!=='running')return;
       }
       stats.score = Math.floor(scoreFloat);
-      stats.distance = Math.floor(position);
+      stats.distance = Math.floor(runDistance(position));
       const zone = zoneAt(position);
       stats.zone = zone.name; stats.zoneId = zone.id;
       stats.clubGain = city.clubGain?.(position) ?? worldModule.clubGain?.(position) ?? (zone.id === 'club' ? 0.7 : 0);
@@ -905,6 +1044,7 @@
       const road = ground(position,px);
       const origin=roadLine(position),slope=roadSlope(position);
       const drift=s=>roadLine(s)-origin-(s-position)*slope;
+      callbacks.onListen?.(origin+px,py+(slide>0?.83:1.60),position,slope);
       city.update(position,dt,clock);
       traffic.pose(position,clock,alpha);
       let soundingBus=null, busPosition=null;
@@ -923,14 +1063,18 @@
         if (e.hit && pickup(e)) continue;
         const m = e.mesh;
         if (crowdMember(e)) {
-          const npc = npcMotion(e,position);
+          const npc = npcMotion(e,position,clock);
           m.position.set(npc.x+drift(npc.s),ground(npc.s,npc.x),position-npc.s);
           m.visible = m.position.z > -60;
           const diving=e.type==='metro'&&e.diveAt!==undefined;
-          const diveTime=diving?clamp((clock-e.diveAt)/METRO_DIVE_TIME,0,1):0;
+          const age=diving?Math.max(0,clock-e.diveAt):0;
+          const diveTime=clamp((age-METRO_AIM)/(METRO_LAND-METRO_AIM),0,1);
           const turn=npc.action==='walk'&&e.behavior==='cross'?npc.direction:0;
-          m.rotation.y=(e.type==='metro'?0:Math.PI)-Math.atan(roadSlope(npc.s)-slope)+turn*(1-smooth(clamp(diveTime*6,0,1)));
-          if(m.visible)actors.pose(m,clock+e.variant,diving?'catch':npc.action,diving?diveTime:npc.direction);
+          const facing=e.type==='metro'?npc.direction*Math.PI*.5*smooth(clamp(age/.23,0,1)):Math.PI;
+          m.rotation.y=facing-Math.atan(roadSlope(npc.s)-slope)+turn;
+          const gait=e.brisk&&npc.action==='walk'?1.45:1;
+          const clipTime=.76+.99*diveTime+.95*clamp((age-METRO_LAND)/(METRO_DIVE_TIME-METRO_LAND),0,1);
+          if(m.visible)actors.pose(m,clock*gait+e.variant,npc.action,npc.action==='catch'?clipTime:npc.direction);
           putShadow(m.position.x,m.position.y,m.position.z,0.87,0.67);
         } else {
           const x = e.x ?? LANES[e.lane], base = ground(e.s,x);
@@ -942,7 +1086,7 @@
             busPosition=m.position;
           }
           if(!pickup(e)){
-            m.rotation.y=(e.ramped?Math.PI:0)-Math.atan(grade);
+            m.rotation.y=(e.ramped?Math.PI:e.yaw||0)-Math.atan(grade);
             if(e.type==='ramp'||e.type==='bus')m.scale.z=Math.hypot(1,grade);
           }
           if (pickup(e)) {
@@ -957,9 +1101,10 @@
             if(isBuff && m.visible)putShadow(m.position.x,base,m.position.z,e.type==='double'?.92:.76,.57,x);
             if(e.type==='coin'&&e.pull){
               const t=smooth(e.pull);
-              m.position.x=mix(m.position.x,px,t);
-              m.position.y=mix(m.position.y,py+.84,t)+Math.sin(Math.PI*t)*.35;
-              m.position.z*=1-t;
+              const target=runner.userData.magnetTarget;
+              m.position.x=mix(m.position.x,px+(target?.x??0),t);
+              m.position.y=mix(m.position.y,py+(target?.y??.84),t)+Math.sin(Math.PI*t)*.35;
+              m.position.z=mix(m.position.z,target?.z??0,t);
               m.rotation.y+=t*3;
             }
             if (pickupLights && m.position.z>-64 && lightCount<96) {
@@ -1014,7 +1159,16 @@
       runner.rotation.z = approach(runner.rotation.z,arrested || runAction === 'slide' ? 0 : lean,12,dt);
       runner.rotation.y = approach(runner.rotation.y,arrested ? 0 : -lean*0.76,13,dt);
       runner.userData.setHooves?.(stats.buffs.hooves>0);
-      actors.pose(runner,runAction === 'run' ? gait : clock,runAction,arrested ? clamp(caughtTime/0.85,0,1) : !grounded ? vy/launchSpeed : slide>0 ? 1-slide/.85 : 1);
+      // Hold the drawing for two frames of a 24 fps animation. The runner's
+      // trajectory, camera and hit detection continue at their normal rates.
+      const frame=Math.floor(clock*12);
+      if(!motionOK() || frame!==poseFrame || runAction!==poseAction){
+        poseFrame=frame;poseAction=runAction;
+        poseTime=runAction==='run'?gait:clock;
+        poseAmount=arrested?clamp(caughtTime/.85,0,1):!grounded?vy/launchSpeed:slide>0?1-slide/.85:1;
+      }
+      actors.pose(runner,poseTime,runAction,poseAmount);
+      comic.pose(clock,px,py,motionOK());
       if(arrested&&trafficFall){
         const tumble=smooth(clamp(caughtTime/.68,0,1));
         runner.rotation.z=fallSide*1.28*tumble;
@@ -1025,6 +1179,7 @@
       putShadow(px,supportY,0,1.05,1.0);
       const openAir=smooth(clamp((road+2)/2,0,1));
       const dynamicCamera=motionOK();
+      runner.userData.updateBuffEffects?.(stats.buffs,BUFF_SECONDS,clock,arrested,dynamicCamera,position);
       const pace=clamp((stats.speed-START_SPEED)/(MAX_SPEED-START_SPEED),0,1);
       const speedFX=dynamicCamera && mode==='running';
       runner.userData.updateSpeedTrail?.(dt,pace,speedFX&&runAction==='run',!speedFX,position);
@@ -1041,7 +1196,7 @@
       const cameraZ = mix(5.15,3.73+.58*openAir,narrow);
       const sideFollow = mix(0.34,0.96,narrow);
       const targetDepth = arrested ? 0.57 : mix(3.43,2.65,narrow) - heat*mix(1.7,1.28,narrow) -
-        Math.max(0,1-position/55)*0.67;
+        Math.max(0,1-runDistance(position)/55)*0.67;
       chaseDepth = approach(chaseDepth,targetDepth,arrested ? 4.0 : 2.7,dt);
       for (let i=0;i<2;i++) {
         const c = cops[i], side = i===0 ? -1 : 1;
@@ -1062,7 +1217,8 @@
       }
       const stair=zoneAt(position).id==='metro' || zoneAt(position+6).id==='metro' ? 1 : 0;
       const jumpLift=Math.max(0,py-road)*(grounded ? .70 : .29);
-      const originY=mix(road,ground(position-cameraZ,px),stair*.88)+jumpLift;
+      const rearFloor=cameraGround(position-cameraZ,px);
+      const originY=mix(cameraGround(position,px),rearFloor,stair*.88)+jumpLift;
       const shake = dynamicCamera ? cameraHit*0.055 : 0;
       // Remember the actual descent; ground-following steps and uphill ramps
       // do not produce an impact. An immediately buffered second jump counts.
@@ -1094,7 +1250,7 @@
       camera.position.set(cameraX + Math.sin(clock*63)*shake + arrestMove*0.52,
         cameraBase + mix(2.88,2.48,narrow) + Math.cos(clock*47)*shake-compression,
         cameraZ + arrestMove*0.55);
-      const gradeLook=stair*(ground(position+4.4,px)-ground(position-cameraZ,px))*.76;
+      const gradeLook=stair*(cameraGround(position+4.4,px)-rearFloor)*.59;
       const portalLook=(worldModule.entranceView?.(position)||0)*mix(1.84,1.30,narrow);
       camera.lookAt(cameraFacing,cameraBase + mix(0.79,-0.52,narrow) + gradeLook + portalLook - arrestMove*0.36-compression*.55,-6.8 + arrestMove*2.5);
       if(cameraBank)camera.rotateZ?.(cameraBank);
@@ -1103,21 +1259,21 @@
       if(scene.fog?.color){
         const haze=traffic.smoke*mix(1,.36,underground);
         scene.fog.color.copy(sunsetFog).lerp(tunnelFog,underground).lerp(vaporHaze,.51*haze);
-        scene.fog.near=mix(32,23,underground)-11*haze;
+        scene.fog.near=mix(51,23,underground)-11*haze;
         scene.fog.far=mix(127,90,underground)-35*haze;
       }
       if(scene.background?.isColor)scene.background.copy(sunsetSky).lerp(tunnelSky,underground);
       hemi.color?.copy(skyLight).lerp(hallLight,underground);
       hemi.groundColor?.copy(bounce).lerp(hallBounce,underground);
-      sun.position.set(-18,mix(12,24,underground),mix(-32,-8,underground));
+      sun.position.set(-18,mix(28,24,underground),mix(-32,-8,underground));
       sun.color?.copy(streetSun).lerp(hallSun,underground);
       rim.color?.copy(streetRim).lerp(hallRim,underground);
-      sun.intensity=mix(1.60,.39,underground);
-      rim.intensity=mix(.90,.52,underground);
-      hemi.intensity=mix(1.12,.60,underground);
+      sun.intensity=mix(2.05,.39,underground);
+      rim.intensity=.52;
+      hemi.intensity=mix(1.70,.60,underground);
       if(sun.castShadow&&sun.shadow){
         sun.shadow.intensity=.64*(1-underground);
-        if(sun.shadow.intensity>.015&&(clock<lastShadow||clock-lastShadow>=1/25)){
+        if(sun.shadow.intensity>.015&&(clock<lastShadow||clock-lastShadow>=(cfg.quality==='auto'?1/15:1/25))){
           sun.shadow.needsUpdate=true;lastShadow=clock;
         }
       }
@@ -1153,7 +1309,12 @@
       elapsed = Math.min(elapsed, .25);
       qualityBad = elapsed > 0.025 ? qualityBad+elapsed : Math.max(0,qualityBad-elapsed*0.4);
       qualityGood = elapsed < 0.019 ? qualityGood+elapsed : 0;
-      const cap = Math.min(.95, global.devicePixelRatio || 1, Math.sqrt(1100000 / (width * height)));
+      const cap = Math.min(1.45, global.devicePixelRatio || 1, Math.sqrt(2100000 / (width * height)));
+      if(qualityBad>1.3 && autoShadows && pixelRatio<=.83 && renderer.shadowMap){
+        autoShadows=false;renderer.shadowMap.enabled=false;sun.castShadow=false;
+        qualityBad=qualityGood=0;
+        return;
+      }
       if (qualityBad>1.3 && pixelRatio>0.61) {
         pixelRatio = Math.min(pixelRatio, Math.max(0.6,pixelRatio-0.18));
         renderer.setPixelRatio(pixelRatio);
@@ -1165,8 +1326,8 @@
       }
     }
     function drawFrame(){
-      if(film)film.draw(scene,camera,underground,clock,motionOK());
-      else renderer.render(scene,camera);
+      if(film)film.draw(scene,camera,underground,clock,motionOK(),traffic.drawForeground);
+      else {renderer.render(scene,camera);traffic.drawForeground(renderer,scene,camera);}
     }
     function frame(stamp) {
       raf=0;

@@ -8,6 +8,12 @@
     delete window[key];
     return new T.GLTFLoader().parseAsync(bytes.buffer,'');
   }
+  const auraLight = {
+    auraUpper: {value:new T.Color(0)},
+    auraLower: {value:new T.Color(0)},
+    auraHeights: {value:new T.Vector2(0,1)}
+  };
+
   function prepareRunnerMesh(node) {
     if (!node.isSkinnedMesh) return;
     node.castShadow = true;
@@ -17,6 +23,10 @@
       if (!material.isMeshStandardMaterial) continue;
       // Soft fabric sheen picks up the actual street or station lights.
       material.onBeforeCompile = shader => {
+        Object.assign(shader.uniforms,auraLight);
+        shader.fragmentShader = `uniform vec3 auraUpper, auraLower;
+          uniform vec2 auraHeights;
+        `+shader.fragmentShader;
         shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
           #if NUM_DIR_LIGHTS >= 2
             float edge = 1.0 - clamp(dot(normal,normalize(vViewPosition)),0.0,1.0);
@@ -25,6 +35,12 @@
                                  smoothstep(-.45,.45,normal.x));
             outgoingLight += lightTint * (.014 + edge*edge*(.09+.25*shoulder));
           #endif
+          // Give illuminated cloth and skin a soft, view-dependent grazing reflection.
+          float worldY=cameraPosition.y-dot(vViewPosition,viewMatrix[1].xyz);
+          float heightMix=smoothstep(auraHeights.x,auraHeights.y,worldY);
+          float grazing=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+          vec3 spill=mix(auraLower,auraUpper,heightMix);
+          outgoingLight+=spill*(.045+.40*grazing*grazing+.12*diffuseColor.rgb);
           #include <opaque_fragment>`);
       };
     }
@@ -77,15 +93,15 @@
         void main(){
           float t=clamp(vAge,0.,1.), shoulder=1.-step(1.5,vStrip);
           float side=mod(vStrip,2.), d=abs(vEdge);
-          float velvet=(1.-smoothstep(.08,.99,d))*(1.-smoothstep(.20,.93,t));
-          float seam=.30+.12*sin(5.*t+vStrip);
-          float thread=1.-smoothstep(.045,.19,abs(vEdge-seam));
-          float fringe=1.-smoothstep(.04,.18,abs(vEdge+.47));
-          float fade=(1.-smoothstep(.49,1.,t))*smoothstep(0.,.065,t);
-          float alpha=(.32*velvet+.27*thread+.055*fringe)*fade*intensity*mix(.71,1.,shoulder);
-          vec3 dye=mix(vec3(.32,.43,.70),vec3(.69,.31,.20),side);
-          vec3 glint=mix(vec3(.58,.78,.96),vec3(.99,.68,.44),side);
-          gl_FragColor=vec4(mix(dye,glint,.75*thread),alpha);
+          float edge=1.-smoothstep(.83,.99,d);
+          float split=abs(vEdge+.40-.23*t);
+          float slit=smoothstep(.04,.10,split)+1.-smoothstep(.24,.38,t);
+          float fade=(1.-smoothstep(.66,1.,t))*smoothstep(0.,.06,t);
+          float alpha=edge*min(slit,1.)*fade*intensity*mix(.76,.94,shoulder);
+          vec3 dye=mix(vec3(.025,.75,.90),vec3(.94,.048,.20),side);
+          vec3 paint=mix(dye,vec3(1.,.90,.64),smoothstep(.28,.35,vEdge));
+          paint=mix(paint,vec3(.026,.015,.045),smoothstep(.66,.79,d));
+          gl_FragColor=vec4(paint,alpha);
           #include <colorspace_fragment>
         }`
     });
@@ -164,10 +180,10 @@
           const age=Math.min(1,Math.max(0,(time-at)/life));
           const src=fresh?current:history,base=fresh?idx:sample*strips*3+idx;
           const spread=age*(1-age);
-          const width=(shoulder?.128:.064)*(1-.86*age)*(.78+1.6*spread);
+          const width=(shoulder?.17:.077)*(1-.92*age)*(.78+1.6*spread);
           const x=src[base]+side*(.06*age*age+.066*spread);
           const y=src[base+1]-.076*age*age+.12*spread;
-          const z=src[base+2]+(fresh?0:(distance-distanceAt[sample])*.31);
+          const z=src[base+2]+(fresh?0:(distance-distanceAt[sample])*.47);
           for(let e=0;e<2;e++){
             const v=(strip*rows+j)*2+e, offset=(e*2-1)*width;
             positions[v*3]=x+offset*.47*side;
@@ -178,6 +194,231 @@
         }
       }
       coords.needsUpdate=true;elapsed.needsUpdate=true;
+    };
+  }
+  function makeSoleEcho(holder,shoes,slider){
+    // The worn outsole and its afterimages carry the same tread. Cut channels
+    // through the rubber pads so the pattern still reads at running distance.
+    const canvas=document.createElement('canvas');canvas.width=128;canvas.height=256;
+    const ctx=canvas.getContext('2d');
+    const outsole=new Path2D('M61 8 C89 4 111 24 113 55 C116 80 105 111 91 137 C83 152 85 167 88 185 C93 214 85 242 64 247 C43 251 29 234 28 213 C26 193 35 171 31 153 C26 130 14 107 12 77 C9 43 23 13 61 8 Z');
+    ctx.fillStyle='rgba(90,245,232,.09)';ctx.fill(outsole);
+    ctx.strokeStyle='#c2fff3';ctx.lineWidth=5;ctx.stroke(outsole);
+    ctx.save();ctx.clip(outsole);ctx.lineJoin='round';ctx.lineCap='round';
+    for(let row=0;row<8;row++){
+      const y=21+row*29,mid=61+4*Math.sin(row*.7);
+      for(const side of [-1,1]){
+        ctx.strokeStyle=row%3===0?'#d4fff4':'#81f5df';ctx.lineWidth=7;
+        ctx.setLineDash([16,6]);ctx.beginPath();
+        ctx.moveTo(mid+side*6,y+9);ctx.lineTo(mid+side*25,y-7);
+        ctx.lineTo(mid+side*44,y-1);ctx.stroke();
+      }
+    }
+    ctx.restore();
+    const tread=new T.CanvasTexture(canvas);tread.colorSpace=T.SRGBColorSpace;tread.anisotropy=4;
+    const outsoleMat=new T.MeshBasicMaterial({map:tread,transparent:true,depthWrite:false,side:T.DoubleSide,toneMapped:false});
+    const solePlane=new T.PlaneGeometry(.192,.357);
+    const weltMaterials=new Map(),brightness={value:0};
+    for(const shoe of shoes){
+      shoe.traverse(part=>{
+        const base=part.material;
+        if(!base?.bumpMap || !base.map)return;
+        if(!weltMaterials.has(base)){
+          const mat=base.clone();
+          mat.onBeforeCompile=shader=>{
+            shader.uniforms.soleBrightness=brightness;
+            shader.fragmentShader='uniform float soleBrightness;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',`
+              #include <emissivemap_fragment>
+              float rim=1.-smoothstep(.012,.065,abs(vMapUv.y-.29));
+              totalEmissiveRadiance+=soleBrightness*rim*vec3(.11,.87,.75);
+            `);
+          };weltMaterials.set(base,mat);
+        }
+        part.material=weltMaterials.get(base);
+      });
+      const print=new T.Mesh(solePlane,outsoleMat);
+      print.rotation.x=Math.PI/2;print.position.set(0,-.222,.034);
+      shoe.add(print);
+    }
+    // Sample the outsole in route coordinates. Once emitted, an impression
+    // belongs to the street, even when the runner jumps or changes lanes.
+    const world=window.KGWorld;
+    const echoPlane=new T.PlaneGeometry(.17,.30);
+    const soleBasis=new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),Math.PI/2);
+    const heel=new T.Vector3(),rotation=new T.Quaternion();
+    const toe=new T.Vector3(),tilt=new T.Euler(0,0,0,'ZXY');
+    const echoes=Array.from({length:2},()=>{
+      const group=new T.Group();group.name='SoleEcho';group.visible=false;
+      group.matrixAutoUpdate=false;holder.add(group);
+      const slots=Array.from({length:3},()=>{
+        const mat=new T.MeshBasicMaterial({map:tread,color:0x9ffff4,transparent:true,opacity:0,
+          depthWrite:false,side:T.DoubleSide,forceSinglePass:true,toneMapped:false});
+        const mesh=new T.Mesh(echoPlane,mat);
+        mesh.name='TreadImpression';mesh.visible=false;group.add(mesh);
+        return {mesh,anchor:new T.Vector3(),born:-Infinity,at:-Infinity,life:1};
+      });
+      // The light filaments follow the same recorded points as the tread.
+      const positions=new T.BufferAttribute(new Float32Array(24),3).setUsage(T.DynamicDrawUsage);
+      const geom=new T.BufferGeometry();
+      geom.setAttribute('position',positions);
+      geom.setAttribute('uv',new T.Float32BufferAttribute([0,0,1,0,0,1/3,1,1/3,0,2/3,1,2/3,0,1,1,1],2));
+      geom.setIndex([0,1,2,2,1,3,2,3,4,4,3,5,4,5,6,6,5,7]);
+      const mat=new T.ShaderMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,
+        uniforms:{strength:{value:0}},vertexShader:`varying vec2 cell;
+          void main(){cell=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+        fragmentShader:`varying vec2 cell;uniform float strength;
+          void main(){float x=abs(cell.x*2.-1.);
+            float lines=exp(-abs(x-.85)*46.)+.46*exp(-abs(x-.63)*62.);
+            float a=(.055*(1.-x*x)+.27*lines)*(1.-smoothstep(.30,1.,cell.y))*strength;
+            gl_FragColor=vec4(.19,.91,.86,a);
+            #include <colorspace_fragment>
+          }`});
+      const shaft=new T.Mesh(geom,mat);shaft.frustumCulled=false;group.add(shaft);
+      return {group,slots,positions,shaft,previous:new T.Vector3(),previousRotation:new T.Quaternion(),
+        cursor:0,next:0};
+    });
+    let lastTime=-Infinity,lastDistance=-Infinity,active=false;
+    return (time,amount,motion,distance)=>{
+      brightness.value=outsoleMat.opacity=amount;
+      const enabled=amount>.001;
+      const dt=time-lastTime,travel=distance-lastDistance;
+      const reset=!active || !enabled || dt<0 || dt>.26 || travel<-.01 || travel>6;
+      const origin=world.roadLine(distance),slope=world.roadSlope(distance);
+      const spacing=.50+.010*Math.min(30,dt>0 && !reset?travel/dt:10);
+      for(let i=0;i<2;i++){
+        const e=echoes[i];
+        e.group.visible=enabled;
+        if(reset){
+          e.cursor=0;e.next=distance+(i?.23:.08);
+          for(const slot of e.slots){slot.at=-Infinity;slot.mesh.visible=false;}
+        }
+        if(!enabled)continue;
+        const shoe=shoes[(slider.visible?2:0)+i];
+        heel.set(0,-.224,.034);shoe.localToWorld(heel);
+        shoe.getWorldQuaternion(rotation).multiply(soleBasis);
+        e.group.matrix.copy(holder.matrixWorld).invert();e.group.matrixWorldNeedsUpdate=true;
+        const shaftPoints=e.positions;
+        shaftPoints.setXYZ(0,heel.x-.11,heel.y+.016,heel.z);
+        shaftPoints.setXYZ(1,heel.x+.11,heel.y+.016,heel.z);
+        heel.x+=origin-heel.z*slope;heel.z=distance-heel.z;
+        while(travel>0 && !reset && e.next<=distance){
+          const f=T.MathUtils.clamp((e.next-lastDistance)/travel,0,1);
+          const slot=e.slots[e.cursor],shoeMark=slot.mesh;
+          slot.anchor.lerpVectors(e.previous,heel,f);
+          const laneX=slot.anchor.x-world.roadLine(slot.anchor.z);
+          shoeMark.quaternion.slerpQuaternions(e.previousRotation,rotation,f);
+          // Keep the sole readable from behind even when the real shoe turns
+          // edge-on. Its bank is chosen at emission and held until it fades.
+          const floor=world.ground(slot.anchor.z,laneX);
+          toe.set(0,1,0).applyQuaternion(shoeMark.quaternion);
+          const pitch=1.29-.82*T.MathUtils.smoothstep(slot.anchor.y-floor,.09,.55);
+          tilt.set(-pitch,toe.x*.18,T.MathUtils.clamp(-toe.x*.57,-.38,.38),'ZXY');
+          shoeMark.quaternion.setFromEuler(tilt);
+          slot.anchor.y=Math.max(slot.anchor.y,floor+.015+.15*Math.cos(pitch));
+          slot.at=e.next;slot.born=lastTime+dt*f;slot.life=spacing*(motion?3:1.55);
+          e.cursor=(e.cursor+1)%e.slots.length;e.next+=spacing;
+        }
+        let visible=0;
+        for(let j=0;j<3;j++){
+          const slot=e.slots[(e.cursor+2-j)%3],mark=slot.mesh;
+          const age=Math.max((distance-slot.at)/slot.life,(time-slot.born)/.29);
+          mark.visible=age<1;
+          if(!mark.visible)continue;
+          const z=distance-slot.anchor.z;
+          mark.position.set(slot.anchor.x-origin+z*slope,slot.anchor.y,z);
+          mark.material.opacity=amount*.82*(1.-T.MathUtils.smoothstep(age,0,1));
+          mark.scale.setScalar(1.-.15*age);
+          visible++;
+          const k=2*visible,width=.11*(1.-.27*age);
+          shaftPoints.setXYZ(k,mark.position.x-width,mark.position.y+.016,z);
+          shaftPoints.setXYZ(k+1,mark.position.x+width,mark.position.y+.016,z);
+        }
+        e.shaft.visible=visible>0 && motion;
+        e.shaft.geometry.setDrawRange(0,visible*6);shaftPoints.needsUpdate=true;
+        e.shaft.material.uniforms.strength.value=amount;
+        e.previous.copy(heel);e.previousRotation.copy(rotation);
+      }
+      lastTime=time;lastDistance=distance;active=enabled;
+    };
+
+  }
+
+  function makeHeldMagnet(holder,model,slider){
+    const magnet=actors.pickup('magnet');magnet.name='WornMagnet';
+    magnet.scale.setScalar(.76);magnet.rotation.z=-.12;magnet.visible=false;holder.add(magnet);
+    const hands=[model,slider].map(rig=>rig.getObjectByName('mixamorigRightHand'));
+    holder.userData.magnetTarget=magnet.position;
+    return active=>{
+      magnet.visible=active;
+      if(!active)return;
+      hands[slider.visible?1:0].getWorldPosition(magnet.position);
+      holder.worldToLocal(magnet.position);magnet.position.x+=.052;magnet.position.z+=.076;
+    };
+  }
+  function makeBuffEffects(holder,model,slider,shoes) {
+    // Radial light scattering in two overlapping volumes, one around the
+    // shoulders and one around the legs. The mesh picks up the same light.
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=96;
+    const ctx=canvas.getContext('2d');
+    const falloff=ctx.createRadialGradient(48,48,0,48,48,48);
+    falloff.addColorStop(0,'rgba(255,255,255,.82)');
+    falloff.addColorStop(.24,'rgba(255,255,255,.62)');
+    falloff.addColorStop(.51,'rgba(255,255,255,.27)');
+    falloff.addColorStop(.78,'rgba(255,255,255,.05)');
+    falloff.addColorStop(1,'rgba(255,255,255,0)');
+    ctx.fillStyle=falloff;ctx.fillRect(0,0,96,96);
+    const map=new T.CanvasTexture(canvas);
+    function glow(name){
+      const sprite=new T.Sprite(new T.SpriteMaterial({map,blending:T.AdditiveBlending,depthWrite:false,transparent:true}));
+      sprite.name=name;sprite.visible=false;holder.add(sprite);return sprite;
+    }
+    const upper=glow('Свечение плеч'),lower=glow('Свечение ног');
+    const palette=[
+      {type:'hooves',color:new T.Color(0x71e8da),upper:.61,lower:.72},
+      {type:'energy',color:new T.Color(0x86d7ce),upper:.84,lower:.68},
+      {type:'double',color:new T.Color(0xe4cf8a),upper:.78,lower:.55}
+    ];
+    const anchors=[model,slider].map(rig=>['Spine2','LeftFoot','RightFoot'].map(name=>rig.getObjectByName('mixamorig'+name)));
+    const otherFoot=new T.Vector3(),weighted=new T.Color();
+    const soleEcho=makeSoleEcho(holder,shoes,slider),heldMagnet=makeHeldMagnet(holder,model,slider);
+    function shade(sprite,color,weight,width,height){
+      // Limit the combined luminance when several buffs overlap.
+      color.multiplyScalar(1/Math.max(weight,1));
+      sprite.material.color.copy(color);
+      sprite.material.opacity=.60;
+      sprite.scale.set(width,height,1);
+    }
+    return (buffs,durations,time,arrested,motion,distance)=>{
+      const top=auraLight.auraUpper.value,bottom=auraLight.auraLower.value;
+      top.setRGB(0,0,0);bottom.setRGB(0,0,0);
+      soleEcho(time,arrested?0:T.MathUtils.smoothstep(buffs.hooves,0,.42),motion,distance);
+      heldMagnet(!arrested && buffs.magnet>0);
+      let upperWeight=0,lowerWeight=0;
+      if(!arrested)for(const effect of palette){
+        const left=buffs[effect.type];
+        if(!(left>0))continue;
+        const age=durations[effect.type]-left;
+        const enter=T.MathUtils.smoothstep(age,0,.24);
+        const leave=T.MathUtils.smoothstep(left,0,1.3);
+        const intensity=enter*leave*(motion?1+.045*Math.sin(time*2.7):1);
+        const u=effect.upper*intensity,l=effect.lower*intensity;
+        top.add(weighted.copy(effect.color).multiplyScalar(u));
+        bottom.add(weighted.copy(effect.color).multiplyScalar(l));
+        upperWeight+=u;lowerWeight+=l;
+      }
+      upper.visible=upperWeight>.001;lower.visible=lowerWeight>.001;
+      if(!upper.visible&&!lower.visible)return;
+      const [chest,leftFoot,rightFoot]=anchors[slider.visible?1:0];
+      chest.getWorldPosition(upper.position);
+      leftFoot.getWorldPosition(lower.position);
+      lower.position.lerp(rightFoot.getWorldPosition(otherFoot),.5);
+      lower.position.y+=slider.visible?.13:.26;
+      auraLight.auraHeights.value.set(lower.position.y,Math.max(lower.position.y+.18,upper.position.y));
+      holder.worldToLocal(upper.position);holder.worldToLocal(lower.position);
+      upper.position.z-=.16;lower.position.z-=.10;
+      shade(upper,top,upperWeight,1.50,slider.visible?1.12:1.88);
+      shade(lower,bottom,lowerWeight,1.40,slider.visible?.89:1.36);
     };
   }
   actors.runnerReady = Promise.all([loadModel('KGRunnerGLB'),loadModel('KGSliderGLB')]).then(([bundle,slideBundle]) => {
@@ -223,6 +464,7 @@
     holder.userData.setHooves=active=>{
       if(wornHooves[0].visible!==active)for(const shoe of wornHooves)shoe.visible=active;
     };
+    holder.userData.updateBuffEffects=makeBuffEffects(holder,model,slider,wornHooves);
     const mixer = new T.AnimationMixer(model);
     const actions = {};
     for (const clip of bundle.animations.filter(c => c.name !== 'slide')) {
