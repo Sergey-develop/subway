@@ -2,10 +2,8 @@
 (() => {
   'use strict';
   const actors=window.KGActors,T=window.THREE;
-  const bytes=Uint8Array.from(atob(window.KGMetroCatcherGLB),c=>c.charCodeAt(0));
-  delete window.KGMetroCatcherGLB;
   let template,clips;
-  actors.metroReady=new T.GLTFLoader().parseAsync(bytes.buffer,'').then(bundle=>{
+  actors.metroReady=window.KGModelBytes('KGMetroCatcherGLB').then(bytes=>new T.GLTFLoader().parseAsync(bytes.buffer,'')).then(bundle=>{
     template=bundle.scene;
     clips=Object.fromEntries(bundle.animations.map(clip=>[clip.name,clip]));
     for(const name of ['idle','walk','warn','dive']){

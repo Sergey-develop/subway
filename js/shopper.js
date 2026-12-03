@@ -4,9 +4,7 @@
   const actors = window.KGActors;
   let template;
   const strideLength=1.28;
-  const raw = Uint8Array.from(atob(window.KGShopperGLB), c => c.charCodeAt(0));
-  delete window.KGShopperGLB;
-  actors.shopperReady = new T.GLTFLoader().parseAsync(raw.buffer, '').then(bundle => {
+  actors.shopperReady = window.KGModelBytes('KGShopperGLB').then(bytes => new T.GLTFLoader().parseAsync(bytes.buffer,'')).then(bundle => {
     template = bundle.scene;
   });
 

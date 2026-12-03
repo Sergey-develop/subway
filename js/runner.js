@@ -3,10 +3,10 @@
   const T = window.THREE;
   const actors = window.KGActors;
   let runner;
-  function loadModel(key) {
-    const bytes = Uint8Array.from(atob(window[key]), c => c.charCodeAt(0));
-    delete window[key];
-    return new T.GLTFLoader().parseAsync(bytes.buffer,'');
+  function loadRunnerModels() {
+    const runnerBytes=window.KGModelBytes('KGRunnerGLB');
+    const slideBytes=window.KGModelBytes('KGSliderGLB',runnerBytes);
+    return Promise.all([runnerBytes,slideBytes].map(data=>data.then(bytes=>new T.GLTFLoader().parseAsync(bytes.buffer,''))));
   }
   const auraLight = {
     auraUpper: {value:new T.Color(0)},
@@ -421,7 +421,7 @@
       shade(lower,bottom,lowerWeight,1.40,slider.visible?.89:1.36);
     };
   }
-  actors.runnerReady = Promise.all([loadModel('KGRunnerGLB'),loadModel('KGSliderGLB')]).then(([bundle,slideBundle]) => {
+  actors.runnerReady = loadRunnerModels().then(([bundle,slideBundle]) => {
     const slider = slideBundle.scene;
     slider.name = 'SlideModel';
     slider.rotation.y = Math.PI;

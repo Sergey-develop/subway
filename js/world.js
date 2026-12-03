@@ -2891,9 +2891,18 @@
       }
       const total=blocks.length+2+markers.size;
       let done=0;
-      await visit(sky,++done/total);
-      await visit(distantTunnel,++done/total);
-      for(const chunk of blocks)await visit(chunk.group,++done/total);
+      const batch=[];
+      async function queue(roots){
+        batch.push(...roots);
+        done++;
+        if(done%8===0||done===total){
+          await visit(batch,done/total);
+          batch.length=0;
+        }
+      }
+      await queue([sky]);
+      await queue([distantTunnel]);
+      for(const chunk of blocks)await queue([chunk.group]);
       for(const [key,marker] of markers){
         const span=marker.role==='resident'?32:actorAhead+actorBehind;
         let peak=0;
@@ -2905,10 +2914,7 @@
         if(!pool.has(key))pool.set(key,[]);
         const stock=pool.get(key);
         while(stock.length+marker.active<peak)stock.push(actors.person(marker.role,marker.variant));
-        const samples=new T.Group();
-        for(const node of stock)samples.add(node);
-        try{await visit(samples,++done/total);}
-        finally{samples.clear();}
+        await queue(stock);
       }
     }
     function update(distance,dt,time){

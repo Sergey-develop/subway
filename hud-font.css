@@ -1,7 +1,7 @@
 /* Correction Brush by GGBotNet, SIL Open Font License 1.1. */
 @font-face {
   font-family: 'Run Marker';
-  src: url('assets/fonts/CorrectionBrush.ttf') format('truetype');
+  src: url('assets/fonts/CorrectionBrush.woff2') format('woff2');
   font-style: normal;
   font-weight: 400;
   font-display: swap;

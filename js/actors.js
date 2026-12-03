@@ -2,6 +2,50 @@
 (() => {
   'use strict';
   const T = window.THREE;
+
+  let inflateFallback;
+  function base64Bytes(text){
+    if(typeof Uint8Array.fromBase64==='function')return Uint8Array.fromBase64(text);
+    const raw=atob(text),bytes=new Uint8Array(raw.length);
+    for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+    return bytes;
+  }
+  async function inflateModel(bytes){
+    if(typeof DecompressionStream==='function'){
+      const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+      return new Uint8Array(await new Response(stream).arrayBuffer());
+    }
+    if(!inflateFallback){
+      inflateFallback=new Promise((resolve,reject)=>{
+        const script=document.createElement('script');
+        script.onload=()=>resolve(window.pako);
+        script.onerror=()=>reject(new Error('Не удалось загрузить распаковщик моделей'));
+        script.src='assets/vendor/pako_inflate.min.js';
+        document.head.appendChild(script);
+      });
+    }
+    return (await inflateFallback).ungzip(bytes);
+  }
+  // The slide rig shares mesh and texture byte ranges with the running rig.
+  // Its own skeleton, animations and binary headers are kept in the patch.
+  window.KGModelBytes=async function modelBytes(key,base){
+    const asset=window[key];
+    delete window[key];
+    if(typeof asset==='string')return base64Bytes(asset);
+    const literal=await inflateModel(base64Bytes(asset.gzip));
+    if(!asset.copies)return literal;
+    const source=await base, output=new Uint8Array(asset.length);
+    let dest=0,read=0;
+    for(const [to,from,length] of asset.copies){
+      const count=to-dest;
+      output.set(literal.subarray(read,read+count),dest);
+      output.set(source.subarray(from,from+length),to);
+      read+=count;dest=to+length;
+    }
+    output.set(literal.subarray(read),dest);
+    return output;
+  };
+
   const PI = Math.PI;
   const assets = new Map(), props = new Map(), materials = new Map(), characters = new Map();
   const paint = new T.MeshStandardMaterial({vertexColors:true, roughness:0.87, metalness:0.04});
@@ -685,10 +729,7 @@
   }
   const ready=new Promise(resolve=>{
     if(!window.KGOfficerGLB||!T.GLTFLoader||!T.cloneSkeleton){officerFailure='Missing police data or GLTF support';resolve(false);return;}
-    const raw=atob(window.KGOfficerGLB);const bytes=new Uint8Array(raw.length);
-    for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
-    delete window.KGOfficerGLB;
-    new T.GLTFLoader().parse(bytes.buffer,'',bundle=>{
+    window.KGModelBytes('KGOfficerGLB').then(bytes=>new T.GLTFLoader().parseAsync(bytes.buffer,'')).then(bundle=>{
       officerAsset=bundle;for(const holder of [...pendingOfficers])mountOfficer(holder);resolve(true);
     },error=>{officerFailure=String(error);console.error('Не удалось загрузить модель полицейского',error);resolve(false);});
   });
@@ -758,10 +799,7 @@
   const busMaterial=new T.MeshStandardMaterial();
   const busReady=new Promise((resolve,reject)=>{
     if(!window.KGBusGLB){reject(new Error('Отсутствует модель ПАЗика'));return;}
-    const raw=atob(window.KGBusGLB), bytes=new Uint8Array(raw.length);
-    for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
-    delete window.KGBusGLB;
-    new T.GLTFLoader().parse(bytes.buffer,'',bundle=>{
+    window.KGModelBytes('KGBusGLB').then(bytes=>new T.GLTFLoader().parseAsync(bytes.buffer,'')).then(bundle=>{
       const source=bundle.scene.getObjectByName('PAZ_Police_Bus');
       if(!source?.isMesh){reject(new Error('В файле ПАЗика отсутствует кузов'));return;}
       busGeometry.copy(source.geometry);busGeometry.computeBoundingSphere();

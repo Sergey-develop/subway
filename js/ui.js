@@ -69,6 +69,24 @@
     })));
     return loading;
   }
+  // Keep the decoded interface art available across runs, including HUD states
+  // that are initially hidden (boosts, underground, pause and results).
+  let interfaceReady;
+  const runArt=['bar','buff','can','coin','hooves-icon','hooves-word','loot','multi',
+    'pause','pause-mark','score','zone','zone-gates'];
+  function prepareInterface() {
+    if(!interfaceReady){
+      const art=runArt.map(async name=>{
+        const image=new Image();
+        image.src='assets/art/hud-'+name+'.webp';
+        await image.decode();
+        return image;
+      });
+      interfaceReady=Promise.all([...art,document.fonts.load('16px "Run Marker"')])
+        .catch(error=>{interfaceReady=null;throw error;});
+    }
+    return interfaceReady;
+  }
   function hidePanel() {
     el('veil').hidden=true; panel='';
     el('home').inert=false;
@@ -294,7 +312,7 @@
     setText('play-label','Загрузка моделей…');el('error').hidden=true;
     audio.unlock();
     try {
-      await loadScripts();
+      await Promise.all([loadScripts(),prepareInterface()]);
       await Promise.all([window.KGActors.ready,window.KGActors.runnerReady,window.KGActors.shopperReady,window.KGActors.metroReady,window.KGActors.busReady,window.KGSedan.ready,window.KGWorld.prepareSky(),audio.prepareCues()]);
       if(!engine) {
         setText('play-label','Подготовка карты…');

@@ -513,8 +513,8 @@
     }
     let runner, mode = 'menu', stats, route, position, lane, px, py, vy, grounded, slide, clock;
     let scoreFloat, combo, heat, invincible, cameraHit, caughtTime, million,arrestCatcher;
-    let supportY, cameraBase, cameraX, cameraFacing, chaseDepth, lastZone, lastStats, actionBuffer;
-    let speedFov=0, cameraBank=0, landingSpeed=0, landingDepth=0, landingAt=-Infinity;
+    let supportY, cameraBase, cameraX, chaseDepth, lastZone, lastStats, actionBuffer;
+    let speedFov=0, landingSpeed=0, landingDepth=0, landingAt=-Infinity;
     let stride=0,renderDistance=0;
     let poseFrame=-1, poseAction='', poseTime=0, poseAmount=0;
     const previousStep={distance:0,x:0,y:0,time:0,stride:0};
@@ -641,10 +641,16 @@
       const target=film?.sceneTarget()||null,oldTarget=renderer.getRenderTarget();
       const viewport=renderer.getViewport(new T.Vector4());
       const gl=renderer.getContext();
-      async function visit(root){
-        const parent=root.parent,changed=[];
-        staging.add(root);
-        root.traverse(node=>{
+      const bundle=new T.Group();
+      // Upload all buffers and compile both passes. Keeping the geometry outside
+      // the shadow camera saves rasterizing a full shadow map for each batch.
+      bundle.position.y=20000;
+      staging.add(bundle);
+      async function visit(roots){
+        if(!roots.length)return;
+        const parents=roots.map(root=>root.parent),changed=[];
+        bundle.add(...roots);
+        bundle.traverse(node=>{
           if(!node.visible||node.frustumCulled||(node.isLOD&&node.autoUpdate)){
             changed.push([node,node.visible,node.frustumCulled,node.autoUpdate]);
             node.visible=true;node.frustumCulled=false;
@@ -653,26 +659,27 @@
         });
         try {
           if(gl.isContextLost())throw new Error('Потерян контекст WebGL');
-          await renderer.compileAsync(root,probe,staging);
+          await renderer.compileAsync(bundle,probe,staging);
           if(sun.castShadow)sun.shadow.needsUpdate=true;
           renderer.render(staging,probe);
         } finally {
           for(const [node,visible,cull,auto] of changed){
             node.visible=visible;node.frustumCulled=cull;if(node.isLOD)node.autoUpdate=auto;
           }
-          root.removeFromParent();if(parent)parent.add(root);
+          bundle.clear();
+          for(let i=0;i<roots.length;i++)if(parents[i])parents[i].add(roots[i]);
         }
         await nextFrame();
       }
       try {
         staging.add(...lights);
         renderer.setRenderTarget(target);renderer.setViewport(0,0,2,2);
-        await city.prepare(async(root,fraction)=>{
-          await visit(root);onProgress(.76*fraction);
+        await city.prepare(async(roots,fraction)=>{
+          await visit(roots);onProgress(.76*fraction);
         });
         const types=[...Object.keys(shapes),'ramp',...pickupTypes];
+        const samples=[];
         for(const [i,type] of types.entries()){
-          const samples=new T.Group();
           const crowd=crowdMember({type});
           // Among the rows in view a variant recurs at most three times.
           // The main, side and paired positions can each request a passenger.
@@ -683,14 +690,17 @@
             if(!free.has(key))free.set(key,[]);
             const bucket=free.get(key);
             while(bucket.length<reserve)bucket.push(modelFor({type,variant}));
-            samples.add(...bucket);
+            samples.push(...bucket);
           }
-          try{await visit(samples);}finally{samples.clear();}
-          onProgress(.76+.18*(i+1)/types.length);
+          if((i+1)%5===0||i===types.length-1){
+            await visit(samples);
+            samples.length=0;
+            onProgress(.76+.18*(i+1)/types.length);
+          }
         }
         pickRunner();
         if(pickupLights&&!pickupLights.instanceColor)pickupLights.setColorAt(0,pickupColors.coin);
-        for(const node of [runner,...cops,shadows,pickupLights,traffic.root,speedStreaks,comic.sprite])if(node)await visit(node);
+        await visit([runner,...cops,shadows,pickupLights,traffic.root,speedStreaks,comic.sprite].filter(Boolean));
       } finally {
         scene.add(...lights);
         renderer.setRenderTarget(oldTarget);renderer.setViewport(viewport);
@@ -724,11 +734,11 @@
       position=COURSE_START;
       comic.clear();poseFrame=-1;
       px = vy = slide = clock = scoreFloat = heat = invincible = 0;
-      combo = cameraHit = caughtTime = cameraX = cameraFacing = lastStats = actionBuffer = 0;
+      combo = cameraHit = caughtTime = cameraX = lastStats = actionBuffer = 0;
       arrestCatcher=null;
-      speedFov=cameraBank=landingSpeed=landingDepth=0;landingAt=-Infinity;
+      speedFov=landingSpeed=landingDepth=0;landingAt=-Infinity;
       launchSpeed=JUMP_SPEED;trafficFall=false;deckSupport=null;carSlow=grazeTime=0;traffic.reset();
-      chaseDepth = mix(2.6,1.8,narrow); underground = worldModule.underground?.(position)??1;
+      chaseDepth = mix(3.35,2.50,narrow); underground = worldModule.underground?.(position)??1;
       for(const path of pursuitPaths)Object.assign(path,{bus:null,lift:0,fall:0});
       lane = 1;
       py = supportY = cameraBase = ground(position,0);
@@ -1195,13 +1205,17 @@
       if(Math.abs(camera.fov-fov)>.01){camera.fov=fov;camera.updateProjectionMatrix();}
       const cameraZ = mix(5.15,3.73+.58*openAir,narrow);
       const sideFollow = mix(0.34,0.96,narrow);
-      const targetDepth = arrested ? 0.57 : mix(3.43,2.65,narrow) - heat*mix(1.7,1.28,narrow) -
-        Math.max(0,1-runDistance(position)/55)*0.67;
+      const opening=clamp(1-runDistance(position)/55,0,1);
+      const chaseGap=mix(3.98,3.02,narrow)-.38*opening;
+      const targetDepth=arrested?.57:mix(chaseGap,mix(1.77,1.48,narrow),heat);
       chaseDepth = approach(chaseDepth,targetDepth,arrested ? 4.0 : 2.7,dt);
       for (let i=0;i<2;i++) {
         const c = cops[i], side = i===0 ? -1 : 1;
         const z = chaseDepth + i*mix(0.21,0.13,narrow);
-        const spread = Math.min(1.65,(cameraZ-z+0.12)*Math.tan(camera.fov*Math.PI/360)*camera.aspect*0.77);
+        // At head height the edge of a portrait frame is very close to the camera axis.
+        // Keep the patrol wide while the runner is clear and close in after contact.
+        const viewEdge=(cameraZ-z+.22)*Math.tan(camera.fov*Math.PI/360)*camera.aspect;
+        const spread=clamp(viewEdge*mix(1.08,.76,heat)+.12,mix(1.83,.56,narrow),2.27);
         const desiredX = px * (arrested ? 1 : sideFollow) + side*(arrested ? 0.57 : spread);
         const path=pursuitPaths[i],x=guidePursuer(path,position-z,desiredX,dt);
         c.position.set(x+drift(position-z),ground(position-z,x)+path.lift,z);
@@ -1235,25 +1249,14 @@
       // A single smooth compression, peaking at 85 ms. There is no repeating bob.
       const landingAge=(clock-landingAt)/.085;
       const compression=landingAge<6?landingDepth*landingAge*landingAge*Math.exp(2-2*landingAge):0;
-      const lateral=clamp((LANES[lane]-px)/2.7,-1,1);
-      const bankTarget=-lateral*mix(.010,.005,narrow);
-      cameraBank=dynamicCamera?approach(cameraBank,arrested?0:bankTarget,11,dt):0;
       cameraBase = approach(cameraBase,originY,6.7,dt);
       cameraX = approach(cameraX,px*sideFollow,mix(6.5,19,narrow),dt);
-      // Lead the eye into a courtyard just before passing it. Keep the runner
-      // and the next obstacle in view throughout the turn on a narrow phone.
-      const metres=worldModule.period?position%worldModule.period:0;
-      const near=(s,w)=>smooth(clamp(1-Math.abs(metres-s)/w,0,1));
-      const landmark=dynamicCamera?(-near(12,21)+near(92,23)-near(227,15)+near(705,14)):0;
-      cameraFacing = approach(cameraFacing,px*mix(0.20,0.84,narrow)+landmark*mix(1.43,2.77,narrow),mix(7.5,13,narrow),dt);
       const arrestMove = arrested ? smooth(clamp(caughtTime/1.3,0,1)) : 0;
-      camera.position.set(cameraX + Math.sin(clock*63)*shake + arrestMove*0.52,
+      camera.position.set(cameraX + Math.sin(clock*63)*shake,
         cameraBase + mix(2.88,2.48,narrow) + Math.cos(clock*47)*shake-compression,
         cameraZ + arrestMove*0.55);
-      const gradeLook=stair*(cameraGround(position+4.4,px)-rearFloor)*.59;
-      const portalLook=(worldModule.entranceView?.(position)||0)*mix(1.84,1.30,narrow);
-      camera.lookAt(cameraFacing,cameraBase + mix(0.79,-0.52,narrow) + gradeLook + portalLook - arrestMove*0.36-compression*.55,-6.8 + arrestMove*2.5);
-      if(cameraBank)camera.rotateZ?.(cameraBank);
+      // Preserve the forward road axis through lane changes, turns and the metro portal.
+      camera.rotation.set(-mix(.173,.276,narrow),0,0);
       const targetDark = worldModule.underground?.(position) ?? (stats.zoneId==='metro'?clamp((-road-1)/2.5,0,1):0);
       underground = approach(underground,targetDark,3.5,dt);
       if(scene.fog?.color){

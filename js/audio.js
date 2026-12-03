@@ -71,9 +71,14 @@ window.KGAudio = (() => {
   }
   function prepareCues() {
     if (!context || !window.KGShortCues) return;
-    if (!cueLoading) cueLoading=Promise.all(Object.entries({...window.KGShortCues,...window.KGResidentLines}).map(async ([name,base64])=>{
-      try { cueBuffers[name]=await decodeCue(base64); } catch { /* Leave the cue silent if it cannot be decoded. */ }
-    }));
+    if (!cueLoading) {
+      const cues={...window.KGShortCues,...window.KGResidentLines};
+      const million=window.KGDinastiya;
+      if (million) cues.million=million.slice(million.indexOf(',')+1);
+      cueLoading=Promise.all(Object.entries(cues).map(async ([name,base64])=>{
+        try { cueBuffers[name]=await decodeCue(base64); } catch { /* Leave unavailable cues out of playback. */ }
+      }));
+    }
     return cueLoading;
   }
   function playCue(buffer, output, level, attack, fade, limit=buffer.duration) {
@@ -252,22 +257,14 @@ window.KGAudio = (() => {
     };
     source.start(start,offset);
   }
-  async function startSong() {
+  function startSong() {
     if(song)return;
     stopClip();volumes();
-    const track=song={buffer:null,voice:null,offset:0,pausedAt:null,pauseTail:0};
-    try {
-      const url=window.KGDinastiya, base64=url.slice(url.indexOf(',')+1);
-      const buffer=await decodeCue(base64);
-      if(song!==track)return;
-      track.buffer=buffer;
-      playSong(track);
-    } catch {
-      if(song===track){stopSong();if(playing&&options.sound)fallback('million');}
-    }
+    song={buffer:cueBuffers.million,voice:null,offset:0,pausedAt:null,pauseTail:0};
+    playSong(song);
   }
   function special(name) {
-    if(name==='million' && !window.KGAudioFiles.million && window.KGDinastiya){
+    if(name==='million' && !window.KGAudioFiles.million && cueBuffers.million){
       startSong();return;
     }
     stopClip();
