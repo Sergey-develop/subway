@@ -16,6 +16,16 @@ window.KGAudio = (() => {
   let cueLoading, sirenVoice, impactVoice, sirenPosition, sirenFilter, sirenDistance;
   let lastSirenAt = -Infinity;
   let chaseSource = null, chaseStarted = 0, chaseOffset = 0, lastShout = -Infinity;
+  function playbackSession() {
+    // iOS otherwise uses an ambient session, which can obey the silent switch.
+    // Keep this optional: other browsers may not implement Audio Session yet.
+    try {
+      if (navigator.audioSession && navigator.audioSession.type!=='playback') {
+        navigator.audioSession.type='playback';
+      }
+    } catch { /* Session support must not prevent Web Audio from starting. */ }
+  }
+  playbackSession();
   function gain(node, volume) {
     if (node && targets.get(node)!==volume) {
       node.gain.setTargetAtTime(volume,context.currentTime,.065);
@@ -48,6 +58,7 @@ window.KGAudio = (() => {
     oscillator.onended = () => { oscillator.disconnect(); envelope.disconnect(); };
   }
   function unlock() {
+    playbackSession();
     try {
       if (!context) {
         const AC = window.AudioContext || window.webkitAudioContext;
