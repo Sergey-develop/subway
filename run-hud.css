@@ -221,17 +221,13 @@
   }
 }
 @media (max-width: 460px) {
-  .hud-top { column-gap: 1.8em; row-gap: .64em; }
-  /* When the labels need more room, the score spans row one. Only the loot
-     counter competes with the location for space on row two. */
-  #hud.needs-room .hud-top :is(.hud-left,.hud-right) { display: contents; }
-  .hud-top #pause { grid-area: 1 / 1; justify-self: start; }
-  .hud-top .score { grid-area: 1 / 1 / 2 / -1; justify-self: end; }
-  .hud-top .street { grid-area: 2 / 1; justify-self: start; transform-origin: 20% top; }
-  .hud-top .loot { grid-area: 2 / 2; justify-self: end; }
+  .hud-top { column-gap: .45em; }
+  .hud-left { align-items: center; }
+  .street { flex-shrink: 0; }
 }
 @media (max-width: 360px) {
-  .hud-top :is(.hud-left,.hud-right) { display: contents; }
+  .street { padding-inline: .35em .45em; }
+  #distance { font-size: 1.2em; }
   #buff-energy .buff-label span { font-size: 1.03em; }
 }
 @media (max-height: 480px) and (orientation: landscape) {
