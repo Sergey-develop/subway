@@ -242,7 +242,6 @@
     }
     // Sample the outsole in route coordinates. Once emitted, an impression
     // belongs to the street, even when the runner jumps or changes lanes.
-    const world=window.KGWorld;
     const echoPlane=new T.PlaneGeometry(.17,.30);
     const soleBasis=new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),Math.PI/2);
     const heel=new T.Vector3(),rotation=new T.Quaternion();
@@ -279,6 +278,8 @@
     });
     let lastTime=-Infinity,lastDistance=-Infinity,active=false;
     return (time,amount,motion,distance)=>{
+      // Models can load before world.js; resolve the route when rendering instead.
+      const world=window.KGWorld;
       brightness.value=outsoleMat.opacity=amount;
       const enabled=amount>.001;
       const dt=time-lastTime,travel=distance-lastDistance;

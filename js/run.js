@@ -441,10 +441,6 @@
     const rim = new T.DirectionalLight(streetRim, .90);
     rim.position.set(6, 6, 7);
     scene.add(hemi, sun, rim);
-    let lastShadow=-Infinity;
-    const desktopShadows=Boolean(global.matchMedia?.('(pointer: fine)').matches)
-      && renderer.capabilities?.maxTextureSize>=8192;
-    let autoShadows=desktopShadows;
     if(renderer.shadowMap&&sun.shadow){
       renderer.shadowMap.type=T.PCFShadowMap;
       sun.target.position.set(0,0,-13);scene.add(sun.target);
@@ -544,14 +540,14 @@
       Object.assign(cfg,next);
       if(previousQuality!==cfg.quality){
         preparedQuality=undefined;
-        if(cfg.quality==='auto')autoShadows=desktopShadows;
       }
       const autoEconomy = cfg.quality === 'auto';
       film?.setQuality(autoEconomy ? 'low' : cfg.quality);
       city.setSettings?.(cfg);
       if(renderer.shadowMap&&sun.shadow){
-        renderer.shadowMap.enabled=cfg.quality==='high'||(autoEconomy&&autoShadows);sun.castShadow=renderer.shadowMap.enabled;
-        lastShadow=-Infinity;sun.shadow.needsUpdate=true;
+        // Auto uses the existing contact shadows without an extra shadow-map pass.
+        renderer.shadowMap.enabled=cfg.quality==='high';sun.castShadow=renderer.shadowMap.enabled;
+        sun.shadow.needsUpdate=true;
       }
       const cap = cfg.quality === 'low' ? .95 : cfg.quality === 'high' ? 1.8 : 1.45;
       pixelRatio = Math.min(global.devicePixelRatio || 1, cap);
@@ -1280,9 +1276,8 @@
       hemi.intensity=mix(1.70,.60,underground);
       if(sun.castShadow&&sun.shadow){
         sun.shadow.intensity=.64*(1-underground);
-        if(sun.shadow.intensity>.015&&(clock<lastShadow||clock-lastShadow>=(cfg.quality==='auto'?1/15:1/25))){
-          sun.shadow.needsUpdate=true;lastShadow=clock;
-        }
+        // The route recentres every frame, so cached shadows would trail the scenery.
+        sun.shadow.needsUpdate=sun.shadow.intensity>.015;
       }
       for(const {light,side} of stationLights){
         // Alternate two fixtures. Each reaches zero before its slot is reused.
@@ -1317,11 +1312,6 @@
       qualityBad = elapsed > 0.025 ? qualityBad+elapsed : Math.max(0,qualityBad-elapsed*0.4);
       qualityGood = elapsed < 0.019 ? qualityGood+elapsed : 0;
       const cap = Math.min(1.45, global.devicePixelRatio || 1, Math.sqrt(2100000 / (width * height)));
-      if(qualityBad>1.3 && autoShadows && pixelRatio<=.83 && renderer.shadowMap){
-        autoShadows=false;renderer.shadowMap.enabled=false;sun.castShadow=false;
-        qualityBad=qualityGood=0;
-        return;
-      }
       if (qualityBad>1.3 && pixelRatio>0.61) {
         pixelRatio = Math.min(pixelRatio, Math.max(0.6,pixelRatio-0.18));
         renderer.setPixelRatio(pixelRatio);
