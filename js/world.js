@@ -320,7 +320,6 @@
     });
     mats.glow=basic({map:glowMap,blending:T.AdditiveBlending,transparent:true,depthWrite:false,forceSinglePass:true,
       polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
-    mats.glow.color.multiplyScalar(2.25);
     mats.glow.userData.quadUV=[0,0,.5,0,.5,1,0,1];
     // Headlights and the plaza lamps cast soft pools on the upper road.
     mats.sheen=mats.glow;
@@ -405,20 +404,7 @@
     // A sky direction has no position. Keep the cloud field at infinity even
     // as the chase camera changes lanes, lands, or looks back through a mirror.
     material.onBeforeCompile=shader=>{
-      shader.vertexShader='varying float skyElevation;\n'+shader.vertexShader;
-      shader.fragmentShader='varying float skyElevation;\n'+shader.fragmentShader;
-      shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
-        #include <map_fragment>
-        #ifdef USE_MAP
-          // Low sun lights the cloud banks at the horizon more warmly than the zenith.
-          float twilight=smoothstep(.005,.45,skyElevation);
-          vec3 skyIrradiance=mix(vec3(.92,.33,.56),vec3(.39,.20,.56),twilight);
-          diffuseColor.rgb=diffuseColor.rgb*skyIrradiance
-              + mix(vec3(.038,.013,.030),vec3(.014,.007,.031),twilight);
-        #endif
-      `);
       shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>',`
-        skyElevation=normalize(transformed).y;
         vec3 direction = mat3(viewMatrix) * mat3(modelMatrix) * transformed;
         vec4 mvPosition = vec4(direction,1.);
         gl_Position = projectionMatrix * mvPosition;
@@ -434,7 +420,7 @@
     if(!panorama)prepareSky().then(()=>{
       if(panorama){material.map=panorama;material.color.set(0xffffff);material.needsUpdate=true;}
     });
-    const b=new Batch(),m=new T.MeshBasicMaterial({vertexColors:true,color:'#ad92b1',side:T.DoubleSide});
+    const b=new Batch(),m=new T.MeshBasicMaterial({vertexColors:true,color:'#c0c3c6',side:T.DoubleSide});
     m.onBeforeCompile=shader=>{
       const haze=T.ShaderChunk.fog_fragment.replace('fogColor, fogFactor','fogColor, fogFactor * 0.72');
       shader.fragmentShader=shader.fragmentShader.replace('#include <fog_fragment>',haze);
@@ -588,7 +574,7 @@
     b.ring(m.solid,x,y,z,[[.13,3.88],[.15,3.94]],4,iron);
     for(let i=0;i<4;i++){const a=i*Math.PI/2;b.beam(m.solid,[x+Math.cos(a)*.125,y+3.91,z+Math.sin(a)*.125],[x+Math.cos(a)*.22,y+4.31,z+Math.sin(a)*.22],.026,iron);}
     b.ring(m.solid,x,y,z,[[.26,4.31],[.26,4.35],[.13,4.46],[.05,4.5],[.015,4.6]],4,iron);
-    const gy=y+4.12,r=1.28;
+    const gy=y+4.12,r=.49;
     b.quad(m.glow,[x-r,gy-r,z+.14,x+r,gy-r,z+.14,x+r,gy+r,z+.14,x-r,gy+r,z+.14],'#fff4d2');
   }
   function tree(b,m,x,y,z,size,seed){
@@ -718,7 +704,7 @@
     if(global.KGLandscapeArt){
       const map=new T.TextureLoader().load(global.KGLandscapeArt.trees);
       map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
-      trees=new T.MeshBasicMaterial({map,color:0xb8a5c5,side:T.DoubleSide,vertexColors:true,alphaTest:.39});
+      trees=new T.MeshBasicMaterial({map,side:T.DoubleSide,vertexColors:true,alphaTest:.39});
       trees.onBeforeCompile=shader=>{
         const canopyFog=T.ShaderChunk.fog_fragment.replace('fogColor, fogFactor','fogColor, fogFactor * 0.65');
         shader.fragmentShader=shader.fragmentShader.replace('#include <fog_fragment>',canopyFog);
@@ -980,7 +966,7 @@
         b.ring(m.light,x,y+height-.22,z,[[.10,0],[.22,.13],[.23,.29],[.19,.34]],12,gl);
         b.ring(m.solid,x,y+height+.07,z,[[.28,0],[.24,.08],[.1,.15],[0,.16]],12,iron);
       }else b.ring(m.light,x,y+height,z,[[.07,-.24],[.18,-.16],[.24,-.05],[.245,.04],[.18,.16],[.06,.22],[0,.23]],12,gl);
-      const gy=y+height,r=1.02;
+      const gy=y+height,r=.48;
       b.quad(m.glow,[x-r,gy-r,z+.21,x+r,gy-r,z+.21,x+r,gy+r,z+.21,x-r,gy+r,z+.21],'#ffdd9e');
       shade(x,z,.83,1.1);
     };
