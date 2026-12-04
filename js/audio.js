@@ -60,9 +60,25 @@ window.KGAudio = (() => {
         music.connect(background); fx.connect(master);
         volumes();
       }
-      if (context.state === 'suspended') context.resume().catch(()=>{});
+      if (context.state === 'suspended' || context.state === 'interrupted') {
+        context.resume().catch(()=>{});
+      }
+      // Start a silent buffer inside the gesture, before asynchronous asset loading.
+      const source=context.createBufferSource();
+      source.buffer=context.createBuffer(1,1,context.sampleRate);
+      source.connect(context.destination);
+      source.onended=()=>source.disconnect();
+      source.start();
     } catch { /* Audio availability is independent of the run. */ }
   }
+  // Retry on later gestures too, including after a phone call or screen lock.
+  for (const name of ['pointerdown','touchend','click','keydown']) {
+    document.addEventListener(name,unlock,{capture:true,passive:true});
+  }
+  document.addEventListener('visibilitychange',()=>{
+    if (!document.hidden && context) unlock();
+  });
+  window.addEventListener('pageshow',()=>{if(context)unlock();});
   function decodeCue(base64) {
     const bytes=typeof Uint8Array.fromBase64==='function'
       ? Uint8Array.fromBase64(base64)
@@ -76,7 +92,7 @@ window.KGAudio = (() => {
       const million=window.KGDinastiya;
       if (million) cues.million=million.slice(million.indexOf(',')+1);
       cueLoading=Promise.all(Object.entries(cues).map(async ([name,base64])=>{
-        try { cueBuffers[name]=await decodeCue(base64); } catch { /* Leave unavailable cues out of playback. */ }
+        try { cueBuffers[name]=await decodeCue(base64); } catch (error) { console.warn('Audio cue could not be decoded:',name,error); }
       }));
     }
     return cueLoading;
