@@ -1205,13 +1205,14 @@
       if(Math.abs(camera.fov-fov)>.01){camera.fov=fov;camera.updateProjectionMatrix();}
       const cameraZ = mix(5.15,3.73+.58*openAir,narrow);
       const sideFollow = mix(0.34,0.96,narrow);
-      const opening=clamp(1-runDistance(position)/55,0,1);
-      const chaseGap=mix(3.98,3.02,narrow)-.38*opening;
+      const chaseGap=cameraZ+3;
       const targetDepth=arrested?.57:mix(chaseGap,mix(1.77,1.48,narrow),heat);
       chaseDepth = approach(chaseDepth,targetDepth,arrested ? 4.0 : 2.7,dt);
       for (let i=0;i<2;i++) {
         const c = cops[i], side = i===0 ? -1 : 1;
         const z = chaseDepth + i*mix(0.21,0.13,narrow);
+        c.visible=arrested || (heat>.08 && z<cameraZ-.45);
+        if(!c.visible)continue;
         // At head height the edge of a portrait frame is very close to the camera axis.
         // Keep the patrol wide while the runner is clear and close in after contact.
         const viewEdge=(cameraZ-z+.22)*Math.tan(camera.fov*Math.PI/360)*camera.aspect;
@@ -1232,7 +1233,10 @@
       const stair=zoneAt(position).id==='metro' || zoneAt(position+6).id==='metro' ? 1 : 0;
       const jumpLift=Math.max(0,py-road)*(grounded ? .70 : .29);
       const rearFloor=cameraGround(position-cameraZ,px);
-      const originY=mix(cameraGround(position,px),rearFloor,stair*.88)+jumpLift;
+      // Follow the rising path rather than staying at the bottom of the stairs.
+      const rise=clamp((cameraGround(position+6,px)-rearFloor)/(cameraZ+6),0,.55);
+      const uphill=smooth(clamp(rise/.30,0,1));
+      const originY=mix(cameraGround(position,px),rearFloor,stair*.88*(1-uphill))+jumpLift;
       const shake = dynamicCamera ? cameraHit*0.055 : 0;
       // Remember the actual descent; ground-following steps and uphill ramps
       // do not produce an impact. An immediately buffered second jump counts.
@@ -1256,7 +1260,7 @@
         cameraBase + mix(2.88,2.48,narrow) + Math.cos(clock*47)*shake-compression,
         cameraZ + arrestMove*0.55);
       // Preserve the forward road axis through lane changes, turns and the metro portal.
-      camera.rotation.set(-mix(.173,.276,narrow),0,0);
+      camera.rotation.set(-mix(.173,.276,narrow)+Math.atan(rise)*.90,0,0);
       const targetDark = worldModule.underground?.(position) ?? (stats.zoneId==='metro'?clamp((-road-1)/2.5,0,1):0);
       underground = approach(underground,targetDark,3.5,dt);
       if(scene.fog?.color){

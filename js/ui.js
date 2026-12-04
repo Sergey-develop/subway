@@ -6,7 +6,7 @@
   const scripts = ['assets/vendor/three.min.js','assets/art/facade-data.js','assets/art/street-data.js',
     'assets/art/metro-data.js','assets/art/metro-poster-atlas.js','assets/art/entrance-data.js','assets/art/square-data.js','assets/art/station-data.js','assets/art/heritage-stone-data.js','assets/art/road-block-data.js','assets/art/street-surfaces.js','assets/art/city-masonry.js','assets/art/venues-data.js','assets/art/landscape-data.js',
     'assets/actors/police-data.js','assets/actors/bus-data.js','assets/actors/pickup-data.js','assets/audio/dinastiya-data.js','assets/audio/short-cues.js','assets/audio/chase-loop.js',
-    'assets/actors/shopper-data.js','assets/actors/metro-catcher-data.js','js/sedan.js','js/actors.js','js/metro-catcher.js','js/shopper.js','assets/actors/runner-data.js','assets/actors/slider-data.js','js/runner.js','js/street-life.js','js/venues.js','js/office.js','js/entrance.js','js/station-square.js','assets/art/wayout-banner.js','assets/art/ticket-office-data.js','assets/art/market-shelves.js','js/market.js','js/world.js','js/film.js','js/traffic.js','js/run.js'];
+    'assets/actors/shopper-data.js','assets/actors/metro-catcher-data.js','js/sedan.js','js/actors.js','js/metro-catcher.js','js/shopper.js','assets/actors/runner-data.js','assets/actors/slider-data.js','js/runner.js','js/street-life.js','js/venues.js','js/office.js','js/entrance.js','js/station-square.js','assets/art/wayout-banner.js','assets/art/ticket-office-data.js','assets/art/market-shelves.js','js/market.js','js/world.js','js/film.js','js/traffic.js','js/run.js?v=clear-view'];
   const defaults = {sound:true,volume:.65,quality:'auto',skin:1,density:.58,npcs:.65,events:.60};
   function read(key,fallback) {
     try { return JSON.parse(localStorage.getItem('kgrun.'+key)) ?? fallback; }
@@ -73,7 +73,7 @@
   // that are initially hidden (boosts, underground, pause and results).
   let interfaceReady;
   const runArt=['bar','buff','can','coin','hooves-icon','hooves-word','loot','multi',
-    'pause','pause-mark','score','zone','zone-gates'];
+    'pause','pause-mark','score','zone'];
   function prepareInterface() {
     if(!interfaceReady){
       const art=runArt.map(async name=>{
@@ -234,7 +234,7 @@
   function progress(stats) {
     if(!stats) return;
     const points=Math.floor(stats.score);
-    el('hud').classList.toggle('needs-room',stats.zone.length>15 || points>=10000 || stats.multiplier>=10);
+    el('hud').classList.toggle('needs-room',points>=10000 || stats.multiplier>=10);
     if(setText('score',fmt.format(points))){
       const length=String(points).length;
       el('score').dataset.digits=length>6?'long':length>4?'medium':'short';
@@ -255,13 +255,10 @@
         chip.fill.style.transform='scaleX('+chip.time.position+')';
       }
     }
-    const zoneLabel=stats.zone==='Китайгородская стена'?'Китай\u00adгородская стена':stats.zone;
-    const zoneChanged=setText('zone',zoneLabel);
-    if(zoneChanged) el('zone').classList.toggle('zone-gates',stats.zone==='Турникетный зал');
     const metres=Math.floor(stats.distance), hundredMetres=Math.floor(metres/100);
     setText('distance',fmt.format(metres)+' м');
-    if(mode==='running' && (zoneChanged || hundredMetres>lastHundredMetres))
-      popHud(el('zone').parentElement,zoneChanged?1.13:1.09);
+    if(mode==='running' && hundredMetres>lastHundredMetres)
+      popHud(el('distance').parentElement,1.09);
     lastHundredMetres=hundredMetres;
     el('tip').hidden=mode!=='running'||!hintThisRun||stats.distance>48;
   }

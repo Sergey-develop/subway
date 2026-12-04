@@ -82,6 +82,7 @@
   display: flex;
   flex-direction: column;
   align-items: start;
+  justify-content: center;
   min-width: 0;
   width: max-content;
   max-width: 100%;
@@ -91,15 +92,7 @@
   text-transform: uppercase;
   transform-origin: left top;
 }
-#zone { max-width: 100%; font-size: 1.50em; line-height: 1.04; overflow-wrap: anywhere; }
-#zone.zone-gates {
-  display: block;
-  width: calc(172 * var(--u));
-  height: calc(25 * var(--u));
-  font-size: 0;
-  background: url("assets/art/hud-zone-gates.webp") left center / contain no-repeat;
-}
-#distance { margin-top: .08em; font-size: 1.32em; white-space: nowrap; }
+#distance { font-size: 1.50em; line-height: 1.04; white-space: nowrap; }
 .score {
   display: flex;
   align-items: center;
@@ -209,17 +202,15 @@
   font: 650 clamp(11px,1vw,15px)/1.22 var(--sans);
 }
 .toast {
-  position: static;
-  transform: none;
-  align-self: center;
-  margin-top: .80em;
+  top: max(66px, 12%);
+  margin: 0;
   text-transform: uppercase;
   font-size: .99em;
   line-height: 1.16;
 }
 @media (max-width: 560px) {
   .street { padding-inline: .62em .72em; }
-  #zone { font-size: 1.40em; }
+  #distance { font-size: 1.40em; }
   #score[data-digits="medium"] { font-size: 1.79em; }
   #score[data-digits="long"] { font-size: 1.35em; }
   #hud:has(.buff:not([hidden])) .tip {
@@ -250,7 +241,7 @@
 }
 @media (forced-colors: active) {
   #hud .street,#hud #pause,#hud .buff,#hud .loot,#hud .score,#hud .tip,#hud .toast { background: Canvas; color: CanvasText; }
-  #hud #zone.zone-gates,#hud #buff-hooves .buff-label span { width: auto; height: auto; font-size: 1em; background: none; }
+  #hud #buff-hooves .buff-label span { width: auto; height: auto; font-size: 1em; background: none; }
   #hud #multi { background: Canvas; color: CanvasText; }
   #hud .buff-track { forced-color-adjust: none; }
 }
