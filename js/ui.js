@@ -308,27 +308,35 @@
   }
   async function start() {
     if(el('play').disabled) return;
+    let loadingStage='файлы и интерфейс';
     el('play').disabled=true;el('settings').disabled=true;el('records').disabled=true;
     setText('play-label','Загрузка моделей…');el('error').hidden=true;
     audio.unlock();
     try {
       await Promise.all([loadScripts(),prepareInterface()]);
+      loadingStage='модели и аудио';
       await Promise.all([window.KGActors.ready,window.KGActors.runnerReady,window.KGActors.shopperReady,window.KGActors.metroReady,window.KGActors.busReady,window.KGSedan.ready,window.KGWorld.prepareSky(),audio.prepareCues()]);
       if(!engine) {
+        loadingStage='создание 3D';
         setText('play-label','Подготовка карты…');
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
         engine=window.KGRun.create(el('game'),{onState:changeState,onStats:progress,onEvent:gameEvent,onBusSound:audio.busSound,onListen:audio.listenAt},settings);
         window.kg=engine;
       }
-      await engine.prepare(fraction=>setText('play-label','Карта · '+Math.floor(fraction*100)+'%'));
+      loadingStage='подготовка карты';
+      await engine.prepare(fraction=>{
+        loadingStage='подготовка карты · '+Math.floor(fraction*100)+'%';
+        setText('play-label','Карта · '+Math.floor(fraction*100)+'%');
+      });
+      loadingStage='начало забега';
       audio.mode('menu');
       previousBest=best();lastSaved=false;hintThisRun=!hintSeen;
       el('toast').hidden=true; engine.start(); hintSeen=true; save('hintSeen',true);
     } catch (error) {
       console.error(error);
       if(engine && mode!=='menu') engine.menu();
-      const missing=error.message?.startsWith('Файл игры');
-      setText('error',missing?error.message+'. Распакуйте всю папку игры.':'Не удалось запустить 3D. Проверьте аппаратное ускорение в браузере и откройте игру снова.');
+      const detail=error?.message || String(error);
+      setText('error','Не удалось запустить игру. Этап: '+loadingStage+'. '+detail);
       el('error').hidden=false;
     } finally {
       el('play').disabled=false;el('settings').disabled=false;el('records').disabled=false;
