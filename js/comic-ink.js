@@ -4,16 +4,9 @@ window.KGComicInk = function (T) {
   const sheet=document.createElement('canvas');
   sheet.width=320; sheet.height=240;
   const g=sheet.getContext('2d');
-  const map=new T.CanvasTexture(sheet);
-  map.colorSpace=T.SRGBColorSpace;
-  map.generateMipmaps=false; map.minFilter=T.LinearFilter;
-  const material=new T.SpriteMaterial({map,transparent:true,depthWrite:false,toneMapped:false});
-  const sprite=new T.Sprite(material);
-  sprite.scale.set(3.28,2.46,1);
-  sprite.name='ActionInk'; sprite.visible=false;
   const ivory='#fff3d4', blue='#52ded9', red='#f4466a', ink='#211a27';
-  const frames={lane:4,jump:5,slide:6,land:4,hit:6};
-  let action=null, start=0, facing=1, lastFrame=-1;
+  const frames={lane:4,jump:5,slide:6,land:4,hit:6,streetLane:4,streetJump:5};
+
 
   // Two curved edges meet at a fine point, like a loaded brush lifting off.
   function slash(x,y,cx,cy,tipX,tipY,width,color){
@@ -24,18 +17,33 @@ window.KGComicInk = function (T) {
     g.quadraticCurveTo(cx-nx*.35,cy-ny*.35,x,y);
     g.fillStyle=color;g.fill();
   }
-  function stipple(x,y,spread){
-    g.fillStyle=ink;
-    for(let row=0;row<4;row++)for(let col=0;col<6;col++){
-      const r=(1-col/6)*(1-row/5)*2.5;
-      g.beginPath();g.arc(x+(col+row*.5)*spread,y+row*spread,r,0,Math.PI*2);g.fill();
+  // Taper both ends of a stroke. The small offset leaves an uneven ink edge.
+  function nib(x,y,cx,cy,tx,ty,width,color){
+    slash(x,y,cx,cy,tx,ty,width,ink);
+    slash(x,y-1,cx,cy-1.6,tx+(x-tx)*.055,ty+(y-ty)*.055,width*.53,color);
+  }
+  function exterior(kind,frame){
+    const t=frame/(frames[kind]-1);
+    if(kind==='streetLane'){
+      // The leading side of the silhouette stays clear while the trail folds behind the elbow.
+      const shift=t*21;
+      nib(-35-shift,94+t*5,-76-shift,102,-125-shift,121-t*3,14,blue);
+      nib(-50-shift,107+t*5,-74-shift,117,-98-shift,134-t*3,7,red);
+      slash(-51-shift,88,-73-shift,90,-88-shift,96,3.8,ivory);
+    }else if(kind==='streetJump'){
+      // Short recoil strokes sit beside the ankles and spread as the feet rise.
+      const x=27+t*15,y=161+t*12;
+      nib(-x,y,-40-t*16,182,-64-t*20,211,12,red);
+      nib(x+3,y+3,48+t*16,179,67+t*19,198,9,blue);
+      slash(-x-11,y+3,-54-t*18,173,-76-t*16,185,4,ivory);
     }
   }
   function draw(kind,frame){
     const t=frame/(frames[kind]-1);
     g.clearRect(0,0,sheet.width,sheet.height);
-    g.save();g.translate(160,0);g.scale(facing,1);
-    if(kind==='lane'){
+    g.save();g.translate(160,0);
+    if(kind==='streetLane'||kind==='streetJump'){exterior(kind,frame);}
+    else if(kind==='lane'){
       const x=-43-t*29;
       slash(x,87,x-29,83,-148+t*13,91,9,red);
       slash(x+4,83,x-27,80,-145+t*13,86,6,ivory);
@@ -57,37 +65,57 @@ window.KGComicInk = function (T) {
         slash(x,y,72+t*9,y+8,137+t*10,y-9,8,kind==='slide'?blue:red);
         slash(x+2,y-2,68+t*10,y+4,127+t*12,y-11,4,ivory);
         slash(x+18,y-5,76+t*12,181,94+t*14,161-t*8,4,ivory);
-        if(kind==='land')stipple(64+t*12,196,4);
+        if(kind==='land')slash(64+t*12,199,82+t*13,200,103+t*12,195,5,blue);
         g.restore();
       }
     }else{
-      // Broken corona, with the largest wedges on opposing diagonals.
-      g.translate(0,116);
-      for(let i=0;i<11;i++){
-        g.save();g.rotate(i*.571+.11);
-        const inner=49+t*24,outer=(i%3===0?123:94)+t*15;
-        slash(inner,0,inner+20,4,outer,-9,12,ink);
-        slash(inner+1,-2,inner+21,0,outer-2,-12,8,i%3===0?red:ivory);
-        if(i%3===1)slash(inner+14,11,outer-5,13,outer+7,10,3,blue);
-        g.restore();
-      }
+      const shift=t*20;
+      slash(43+shift,109,66+shift,95,86+shift,97,9,red);
+      slash(48+shift,121,68+shift,110,93+shift,110,4,ivory);
     }
     g.restore();
   }
+  // Bake the drawings once, including the legacy hit, slide and landing effects.
+  // Only UVs and opacity change while running. Both channels share the GPU texture source.
+  const cols=6,pad=2,w=256,h=192,cellW=w+2*pad,cellH=h+2*pad;
+  const first={},atlas=document.createElement('canvas');
+  let count=0;
+  for(const kind of Object.keys(frames)){first[kind]=count;count+=frames[kind];}
+  atlas.width=cols*cellW;atlas.height=Math.ceil(count/cols)*cellH;
+  const art=atlas.getContext('2d');
+  for(const kind of Object.keys(frames))for(let frame=0;frame<frames[kind];frame++){
+    draw(kind,frame);
+    const i=first[kind]+frame;
+    art.drawImage(sheet,(i%cols)*cellW+pad,Math.floor(i/cols)*cellH+pad,w,h);
+  }
+  const tex=new T.CanvasTexture(atlas);tex.colorSpace=T.SRGBColorSpace;
+  tex.generateMipmaps=false;tex.minFilter=T.LinearFilter;
+  function channel(texture){
+    const mat=new T.SpriteMaterial({map:texture,transparent:true,depthWrite:false,toneMapped:false});
+    const sprite=new T.Sprite(mat);sprite.scale.set(3.28,2.46,1);sprite.visible=false;
+    return {sprite,mat,texture,kind:null,at:0,facing:1,index:-1};
+  }
+  const move=channel(tex);
+  move.sprite.name='ActionInk';
   return {
-    sprite,
-    start(kind,time,direction=1){
-      action=kind;start=time;facing=direction;lastFrame=-1;
+    sprite:move.sprite,
+    start(kind,time,direction=1,outside=false){
+      move.kind=outside&&kind==='jump'?'streetJump':outside&&kind==='lane'?'streetLane':kind;
+      move.at=time;move.facing=direction<0?-1:1;move.index=-1;
     },
-    clear(){action=null;sprite.visible=false;},
-    pose(time,x,y,enabled){
-      if(!action)return;
-      const frame=Math.max(0,Math.floor((time-start)*16));
-      sprite.visible=enabled && frame<frames[action];
-      if(!sprite.visible){action=null;return;}
-      if(frame!==lastFrame){draw(action,frame);map.needsUpdate=true;lastFrame=frame;}
-      material.opacity=frame===frames[action]-1?.48:.98;
-      sprite.position.set(x,y+.83,-.44);
+    clear(){move.kind=null;move.sprite.visible=false;},
+    pose(time,x,y,enabled,outside=false){
+      if(!move.kind)return;
+      const frame=Math.max(0,Math.floor((time-move.at)*16+1e-6));
+      if(!enabled||frame>=frames[move.kind]||(!outside&&move.kind.startsWith('street'))){this.clear();return;}
+      if(move.index!==frame){
+        const i=first[move.kind]+frame,mirror=move.facing<0;
+        tex.repeat.set(move.facing*w/atlas.width,h/atlas.height);
+        tex.offset.set(((i%cols)*cellW+pad+(mirror?w:0))/atlas.width,
+          1-(Math.floor(i/cols)*cellH+pad+h)/atlas.height);
+        move.mat.opacity=frame===frames[move.kind]-1?.52:.98;move.index=frame;
+      }
+      move.sprite.visible=true;move.sprite.position.set(x,y+.83,-.44);
     }
   };
 };

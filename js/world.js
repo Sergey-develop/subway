@@ -20,7 +20,7 @@
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
   const phase = s => ((s % period) + period) % period;
   // Lateral displacement in game metres. The underpass stays straight.
-  const streetAxes = [[0,0],[56,7.8],[127,-5.7],[193,6.1],[269,0],[districtStart,0]];
+  const streetAxes = [[0,0],[56,7.8],[152,7.8],[193,6.1],[224,3.8],[269,0],[districtStart,0]];
   // The interchangeable street sections have matching approach and exit tangents.
   for(let base=districtStart;base<districtEnd;base+=districtLength){
     streetAxes.push([base+32,2.1],[base+64,-1.7],[base+districtLength,0]);
@@ -58,8 +58,18 @@
     }
     return 0;
   }
+  const clubRoom={entrance:88, exit:140};
+  function clubBlend(s, start, end, fadeIn, fadeOut) {
+    const p=phase(s);
+    const u=clamp(Math.min((p-start)/fadeIn,(end-p)/fadeOut),0,1);
+    return u*u*(3-2*u);
+  }
+  // The lens and the runner cross each threshold at different times.
+  const clubInterior=s=>clubBlend(s,clubRoom.entrance,clubRoom.exit,4,4);
+  const clubPace=s=>clubBlend(s,61,163,27,23);
   function ceiling(s) {
     const p=phase(s);
+    if(p>=clubRoom.entrance-.6&&p<=clubRoom.exit+.6)return 4.2;
     if(p>=metro.lower&&p<metro.upper)return -metro.depth+stationDimensions(p).height;
     return global.KGEntrance.ceiling(p,metro);
   }
@@ -192,7 +202,8 @@
         }
       }
       b.p.push(...pts);b.uv.push(...uv);b.i.push(n,n+1,n+2,n,n+2,n+3);
-      for(let k=0;k<4;k++)b.c.push(c.r,c.g,c.b);
+      const lift=mat.userData.woodTintLift||0;
+      for(let k=0;k<4;k++)b.c.push(c.r+(1-c.r)*lift,c.g+(1-c.g)*lift,c.b+(1-c.b)*lift);
     }
     box(mat,x,y,z,w,h,d,col) {
       const l=x-w/2,r=x+w/2,b=y-h/2,t=y+h/2,n=z+d/2,f=z-d/2;
@@ -221,21 +232,26 @@
       const s=corners(A), e=corners(B);
       for(let i=0;i<4;i++){const j=(i+1)%4;this.quad(mat,[...s[i].toArray(),...e[i].toArray(),...e[j].toArray(),...s[j].toArray()],col);}
     }
-    finish(group,streetStart) {
+    finish(group,streetStart,line=roadLine,frontageChord) {
       this.bins.forEach((b,m)=>{
         if(streetStart!==undefined){
-          const origin=roadLine(streetStart),end=roadLine(streetStart+block);
+          const origin=line(streetStart),end=line(streetStart+block);
           // The centre of the road follows the curve. Beyond the kerb, keep each
           // frontage on its chord so inset windows stay ahead of the backing wall.
           for(let i=0;i<b.p.length;i+=3){
-            const along=-b.p[i+2],curve=roadLine(streetStart+along)-origin;
-            const frontage=streetStart<144 || (streetStart>=districtStart && streetStart<districtEnd);
+            const along=-b.p[i+2],curve=line(streetStart+along)-origin;
+            const frontage=frontageChord ?? (streetStart<144 || (streetStart>=districtStart && streetStart<districtEnd));
             const weight=frontage?clamp((Math.abs(b.p[i])-5)/.83,0,1):0;
             b.p[i]+=curve+weight*((end-origin)*(along/block)-curve);
           }
         }
         const g=new T.BufferGeometry();
         g.setAttribute('position',new T.Float32BufferAttribute(b.p,3));g.setAttribute('uv',new T.Float32BufferAttribute(b.uv,2));
+        if(m.userData.clubFloor){
+          const uv1=[];
+          for(let i=0;i<b.p.length;i+=3)uv1.push((b.p[i]+9)/18,(this.streetStart-b.p[i+2]-88)/52);
+          g.setAttribute('uv1',new T.Float32BufferAttribute(uv1,2));
+        }
         g.setAttribute('color',new T.Float32BufferAttribute(b.c,3));g.setIndex(b.i);g.computeVertexNormals();g.computeBoundingSphere();
         if(m.userData.barrelVault){
           const points=g.getAttribute('position'),normals=g.getAttribute('normal'),shared=new Map();
@@ -320,6 +336,7 @@
     });
     mats.glow=basic({map:glowMap,blending:T.AdditiveBlending,transparent:true,depthWrite:false,forceSinglePass:true,
       polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+    mats.glow.color.multiplyScalar(2.25);
     mats.glow.userData.quadUV=[0,0,.5,0,.5,1,0,1];
     // Headlights and the plaza lamps cast soft pools on the upper road.
     mats.sheen=mats.glow;
@@ -399,12 +416,38 @@
     return skyLoad;
   }
   function makeSky(scene,surfaces) {
-    const material=new T.MeshBasicMaterial({map:panorama||null,color:panorama?0xffffff:0x986286,
+    const material=new T.MeshBasicMaterial({map:panorama||null,color:0xffffff,
       side:T.BackSide,depthTest:false,depthWrite:false,toneMapped:false,fog:false});
     // A sky direction has no position. Keep the cloud field at infinity even
     // as the chase camera changes lanes, lands, or looks back through a mirror.
     material.onBeforeCompile=shader=>{
-      shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>',`
+      shader.vertexShader='varying float skyElevation;\n'+shader.vertexShader;
+      shader.fragmentShader='varying float skyElevation;\n'+shader.fragmentShader;
+      shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+        #include <map_fragment>
+        float altitude=smoothstep(0.,.70,skyElevation);
+        vec3 horizon=vec3(.413,.687,.791);
+        #ifdef USE_MAP
+          vec3 photo=diffuseColor.rgb;
+          float luminance=dot(photo,vec3(.2126,.7152,.0722));
+          // Blue gaps and warm sunlit cloud edges already exist in the photograph.
+          float clearAir=smoothstep(.030,.22,photo.b-photo.r)*(1.-smoothstep(.42,.82,luminance));
+          vec3 daylight=mix(vec3(1.13,1.10,1.04),vec3(.76,1.13,1.43),clearAir);
+          vec3 exposed=(vec3(luminance)+(photo-vec3(luminance))*1.12)*daylight;
+          diffuseColor.rgb=mix(max(exposed,vec3(0.)),horizon,.21*(1.-smoothstep(.005,.31,skyElevation)));
+        #else
+          diffuseColor.rgb=mix(horizon,vec3(.09,.36,.67),altitude);
+        #endif
+      `);
+      shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>',`
+        #include <uv_vertex>
+        #ifdef USE_MAP
+          // Use the cloud field above the photographed sunset and its reflected lower hemisphere.
+          float sourceV=vMapUv.y;
+          vMapUv.y=max(.543,sourceV+.054*(1.-smoothstep(.50,.90,sourceV)));
+        #endif
+      `).replace('#include <project_vertex>',`
+        skyElevation=normalize(transformed).y;
         vec3 direction = mat3(viewMatrix) * mat3(modelMatrix) * transformed;
         vec4 mvPosition = vec4(direction,1.);
         gl_Position = projectionMatrix * mvPosition;
@@ -416,13 +459,13 @@
     group.userData.skyPlane=bg;
     group.userData.bearing=global.KGStreetSurfaces?.skyYaw??1.255;
     bg.rotation.y=group.userData.bearing;
-    scene.background=new T.Color('#986286');
+    scene.background=new T.Color('#acd8e6');
     if(!panorama)prepareSky().then(()=>{
       if(panorama){material.map=panorama;material.color.set(0xffffff);material.needsUpdate=true;}
     });
-    const b=new Batch(),m=new T.MeshBasicMaterial({vertexColors:true,color:'#c0c3c6',side:T.DoubleSide});
+    const b=new Batch(),m=new T.MeshBasicMaterial({vertexColors:true,color:'#e4dfd1',side:T.DoubleSide});
     m.onBeforeCompile=shader=>{
-      const haze=T.ShaderChunk.fog_fragment.replace('fogColor, fogFactor','fogColor, fogFactor * 0.72');
+      const haze=T.ShaderChunk.fog_fragment.replace('fogColor, fogFactor','fogColor, fogFactor * 0.84');
       shader.fragmentShader=shader.fragmentShader.replace('#include <fog_fragment>',haze);
     };
     const skyline=new T.Group();group.add(skyline);group.userData.skyline=skyline;
@@ -574,7 +617,7 @@
     b.ring(m.solid,x,y,z,[[.13,3.88],[.15,3.94]],4,iron);
     for(let i=0;i<4;i++){const a=i*Math.PI/2;b.beam(m.solid,[x+Math.cos(a)*.125,y+3.91,z+Math.sin(a)*.125],[x+Math.cos(a)*.22,y+4.31,z+Math.sin(a)*.22],.026,iron);}
     b.ring(m.solid,x,y,z,[[.26,4.31],[.26,4.35],[.13,4.46],[.05,4.5],[.015,4.6]],4,iron);
-    const gy=y+4.12,r=.49;
+    const gy=y+4.12,r=1.28;
     b.quad(m.glow,[x-r,gy-r,z+.14,x+r,gy-r,z+.14,x+r,gy+r,z+.14,x-r,gy+r,z+.14],'#fff4d2');
   }
   function tree(b,m,x,y,z,size,seed){
@@ -704,7 +747,7 @@
     if(global.KGLandscapeArt){
       const map=new T.TextureLoader().load(global.KGLandscapeArt.trees);
       map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
-      trees=new T.MeshBasicMaterial({map,side:T.DoubleSide,vertexColors:true,alphaTest:.39});
+      trees=new T.MeshBasicMaterial({map,color:0xb8a5c5,side:T.DoubleSide,vertexColors:true,alphaTest:.39});
       trees.onBeforeCompile=shader=>{
         const canopyFog=T.ShaderChunk.fog_fragment.replace('fogColor, fogFactor','fogColor, fogFactor * 0.65');
         shader.fragmentShader=shader.fragmentShader.replace('#include <fog_fragment>',canopyFog);
@@ -966,7 +1009,7 @@
         b.ring(m.light,x,y+height-.22,z,[[.10,0],[.22,.13],[.23,.29],[.19,.34]],12,gl);
         b.ring(m.solid,x,y+height+.07,z,[[.28,0],[.24,.08],[.1,.15],[0,.16]],12,iron);
       }else b.ring(m.light,x,y+height,z,[[.07,-.24],[.18,-.16],[.24,-.05],[.245,.04],[.18,.16],[.06,.22],[0,.23]],12,gl);
-      const gy=y+height,r=.48;
+      const gy=y+height,r=1.02;
       b.quad(m.glow,[x-r,gy-r,z+.21,x+r,gy-r,z+.21,x+r,gy+r,z+.21,x-r,gy+r,z+.21],'#ffdd9e');
       shade(x,z,.83,1.1);
     };
@@ -2727,15 +2770,39 @@
   }
 
 
-  function makeBlock(index,m,actors) {
-    const s=index*block,id=zone(s+.1).id,group=new T.Group(), b=new Batch(s), slots=[];
-    let resident=null, beacon=null, above=null, parkedBus=null;
+  function makeBlock(index,m,actors,boulevardAt=null) {
+    const s=index*block,id=boulevardAt!==null?'street':zone(s+.1).id,group=new T.Group(), b=new Batch(s), slots=[];
+    let updateDoors=null, resident=null, beacon=null, above=null, parkedBus=null;
     const forecourt=s===metro.entry-block;
     const inDistrict=s>=districtStart && s<districtEnd;
     const bay=inDistrict?((s-districtStart)%districtLength)/block:-1;
     const scenery=inDistrict?districtScenery(districtIndex(s,0),bay,m,s):null;
     if(scenery)group.add(scenery);
-    if(!forecourt&&id!=='metro')makeTerrain(b,m,s);
+    if(id==='club'){
+      // The public pavement fills the forecourt and rear yard up to the walls.
+      // Only a subfloor continues under the hall, below the finished parquet.
+      const paving=(from,to,y,mat,colour)=>{
+        if(to<=from)return;
+        const near=s-from,far=s-to,span=56;
+        b.quad(mat,[-span,y,near,span,y,near,span,y,far,-span,y,far],colour,
+          [-span/3,from/3,span/3,from/3,span/3,to/3,-span/3,to/3]);
+      };
+      paving(s,s+block,-.14,m.streetPavers,'#ada599');
+      paving(s,Math.min(s+block,clubRoom.entrance),0,m.streetPavers,'#dcd5c7');
+      paving(Math.max(s,clubRoom.exit),s+block,0,m.streetPavers,'#d8cfc0');
+      if(s===80){
+        // An uninterrupted drainage slot marks the end of the carriageway.
+        b.box(m.solid,0,.003,-.50,10,.006,.12,'#66655e');
+        for(let x=-4.95;x<5;x+=.12)b.box(m.solid,x,.008,-.50,.033,.005,.108,'#97958a');
+        for(const x of [-4.7,4.7]){
+          b.ring(m.solid,x,0,-1.62,[[.13,0],[.13,.08],[.082,.10],[.082,.70],[.064,.74],[0,.74]],12,'#454e4c');
+          b.ring(m.solid,x,0,-1.62,[[.083,.57],[.083,.60]],12,'#bdbaaa');
+        }
+        b.box(m.solid,0,.006,-7.03,6.95,.012,1.42,'#393b38');
+        for(let i=0;i<16;i++)b.box(m.solid,0,.014,-6.39-i*.083,6.88,.006,.018,'#5a5a52');
+      }
+    }else if(id==='park')parkWalk(b,m,s);
+    else if(!forecourt&&id!=='metro')makeTerrain(b,m,s);
     if(id!=='metro')rearCityBlocks(b,m,index);
     const add=(role,x,pos,angle,action='look',rank=.3,footOffset=role.startsWith('station')?.008:.16)=>{
       slots.push({role,x,z:-pos,at:s+pos,angle,y:ground(s+pos,x)+footOffset,footOffset,action,rank,variant:(index+slots.length)%3,node:null});
@@ -2743,7 +2810,7 @@
     // A continuous procession on the shoulders of the three playable lanes.
     const shopperSide=index%2===0?1:-1;
     const shopperX=shopperSide*(3.52+(index%3)*.26);
-    add('walkingShopper',shopperX,7+(index%3)*1.3,0,'stroll',-1,id==='metro'?.01:.035);
+    if(id!=='club')add('walkingShopper',shopperX,7+(index%3)*1.3,0,'stroll',-1,id==='metro'?.01:.035);
     if(id==='metro') {
       const exterior=new Batch(),streetScene=new T.Group();
       subway(b,m,s,index,add,exterior,group,streetScene);
@@ -2757,6 +2824,7 @@
         add(bay%2?'shopper':'crowd',bay%2?-6.34:6.25,8.35,bay%2?-1.35:1.55,'stroll',.32);
       }else if(id==='park'){
         parkSection(b,m,s,index);
+        if(index===9)parkEntry(b,m);
         if(index===9){
           add('crowdFilm',-5.31,7.63,-1.09,'film',.12);add('shopper',-10.14,9.33,-2.36,'look',.42);
         }else{
@@ -2764,12 +2832,15 @@
           if(index===11)add('crowdFilm',-6.69,9.94,-1.53,'film',.31);
         }
       } else {
-        const venue=id==='shayba'||id==='club';
-        if(venue){
-          global.KGVenues.dress({T,b,m,index,bench,lamp,tree,turf:landscapeSurfaces(m).grass,addAt:add});
+        const venue=id==='shayba'||id==='club'||boulevardAt!==null;
+        if(id==='club'){
+          updateDoors=global.KGVenues.clubRoute({T,b,m,index,bench,lamp,tree,turf:landscapeSurfaces(m).grass,addAt:add},group,()=>new Batch());
+        }else if(venue){
+          global.KGVenues.dress({T,b,m,index,courtyard:boulevardAt!==null,bench,lamp,tree,turf:landscapeSurfaces(m).grass,addAt:add});
           global.KGStreetLife.pokrovka({T,b,m,index,s,group,ground});
+          if(boulevardAt!==null&&index===7)add('worker',7.9,12.25,1.48,'exit',.18);
           if(index===2)crossingSigns(b,m,-1.7,-5.5);
-          if(index===7)add('worker',7.9,12.25,1.48,'exit',.18);
+
         }else{
           if(id==='wall'){
             wallSection(b,m,index);
@@ -2780,7 +2851,7 @@
           else facade(b,m,1,10.15+(index%2)*.7,-8,(index+4)%6);
           add(index%3?'crowd':'crowdFilm',index%2?5.76:-5.91,8.15,index%2?1.55:-1.6,index%3?'look':'film',.3+(index%3)*.09);
         }
-        if(index===8 || index===firstReturnBlock+1 || index===3) {
+        if((boulevardAt!==null&&index===8) || index===firstReturnBlock+1 || index===3) {
           const x=-(9.18+(index%3)*.52), z=-5.0, y=4.2;
           // A dark open recess behind two independently pivoted casements.
           b.box(m.solid,x+.08,y+.58,z,.13,1.32,1.04,'#554951');
@@ -2802,10 +2873,11 @@
       }
       const litSide=id==='park'||id==='wall'?(index%2?-1:1):(index%3===1?1:-1);
       const poolAt=id==='park'||id==='wall'?(litSide<0?3.15:11.2):8.6;
-      streetReflection(b,m,s,litSide,poolAt,index===6?'#eb8c9f':'#eaa46e');
+      if(id!=='club')streetReflection(b,m,s,litSide,poolAt,boulevardAt!==null&&index===6?'#eb8c9f':'#eaa46e');
+      if(boulevardAt!==null&&index===7)garland(b,m,-11.2,5.25,-12.72,9.63);
       if(index===2)garland(b,m,-10.9,5.2,-9.24,9.95);
       if(index===4)garland(b,m,-8.1,5.6,-9.93,9.76);
-      if(index===7)garland(b,m,-11.2,5.25,-12.72,9.63);
+
       if(index===firstReturnBlock+1)garland(b,m,-10.9,5.55);
       if(index===0 && actors){
         parkedBus=actors.obstacle('bus');
@@ -2815,20 +2887,273 @@
       }
       if(!inDistrict && s>=144&&id!=='park')global.KGStreetLife?.dress({T,b,m,s,index,id,group,add,ground,facade,tree,bench,fence,lamp,shopSign,frontSign,sideQuad});
     }
+    const renderAt=boulevardAt ?? s,line=boulevardAt!==null?courseLine:roadLine,slope=boulevardAt!==null?courseSlope:roadSlope;
     if(id!=='metro')for(const child of group.children){
       if(child===scenery)continue;
-      child.position.x+=roadLine(s-child.position.z)-roadLine(s);
-      child.rotation.y-=Math.atan(roadSlope(s-child.position.z));
+      child.position.x+=line(renderAt-child.position.z)-line(renderAt);
+      child.rotation.y-=Math.atan(slope(renderAt-child.position.z));
     }
-    b.finish(group,id==='metro'?undefined:s);
+    b.finish(group,id==='metro'?undefined:renderAt,line,boulevardAt!==null?true:undefined);
     group.matrixAutoUpdate=false;
     if(id!=='metro')group.traverse(node=>{
       if(node.isMesh&&(node.material?.isMeshLambertMaterial||node.material?.isMeshStandardMaterial)){
         node.castShadow=!node.material.transparent;node.receiveShadow=true;
       }
     });
-    return {s,index,group,slots,resident,beacon,above,parkedBus,bay,scenery,turn:NaN};
+    return {s,index,group,slots,updateDoors,resident,beacon,above,parkedBus,bay,scenery,turn:NaN};
   }
+  // The park and the adjoining lane have their own physical blocks. The old
+  // station art retains the survey coordinates shared by its several modules.
+  const parkStart=144, historicParkEnd=224, avenueEnd=288, laneEnd=352;
+  const addedLength=laneEnd-historicParkEnd, courseLength=period+addedLength;
+  const courseStart=548+addedLength;
+  const parkZone={id:'park',name:'Парк «Горка»'};
+  const laneZone={id:'street',name:'Покровский бульвар'};
+  const coursePhase=s=>((s%courseLength)+courseLength)%courseLength;
+  function layoutPhase(s){
+    const p=coursePhase(s);
+    if(p<historicParkEnd)return p;
+    return p<laneEnd?historicParkEnd:p-addedLength;
+  }
+  function courseZone(s){
+    const p=coursePhase(s);
+    if(p>=historicParkEnd&&p<laneEnd)return p<avenueEnd?parkZone:laneZone;
+    return zone(Math.floor(s/courseLength)*period+layoutPhase(s));
+  }
+  function courseGround(s,x=0){
+    const p=coursePhase(s);
+    if(p>=historicParkEnd&&p<avenueEnd){
+      const arc=Math.sin(Math.PI*(p-historicParkEnd)/(avenueEnd-historicParkEnd));
+      return .46*arc*arc;
+    }
+    return ground(layoutPhase(s),x);
+  }
+  function courseLine(s){
+    const p=coursePhase(s);
+    if(p>=historicParkEnd&&p<laneEnd){
+      const t=(p-historicParkEnd)/addedLength;
+      return roadLine(historicParkEnd)-1.9*Math.sin(Math.PI*t)**2;
+    }
+    return roadLine(layoutPhase(s));
+  }
+  const courseSlope=s=>(courseLine(s+1)-courseLine(s-1))*.5;
+  const courseCameraGround=(s,x)=>courseZone(s).id==='park'?courseGround(s,x):cameraGround(layoutPhase(s),x);
+  function physicalGateOffset(s,at){
+    const p=coursePhase(s)-(at+addedLength);
+    return p-Math.round(p/courseLength)*courseLength;
+  }
+  const courseTurnstile=s=>Math.min(...allGateRows.map(at=>Math.abs(physicalGateOffset(s,at))));
+  const coursePassage=s=>passageGateRows.map(at=>physicalGateOffset(s,at)).reduce((a,b)=>Math.abs(a)<=Math.abs(b)?a:b);
+
+  function parkWalk(b,m,s,extended=false){
+    const surfaces=landscapeSurfaces(m),granite=parkGranite(m);
+    const height=extended?courseGround:ground;
+    // Narrow granite borders separate the pedestrian paving from the lawn.
+    // The feature at x=.8..2.15 is the historic upper terrace's cross slope.
+    const cuts=[-53,-18,-7.2,-4.73,-4.53,-3.96,-1.35,.8,1.35,2.15,3.96,4.53,4.73,7.2,18,53];
+    for(let i=0;i<32;i++){
+      const a=s+i*.5,d=a+.5;
+      for(let j=1;j<cuts.length;j++){
+        const x=cuts[j-1],r=cuts[j],side=Math.abs((x+r)/2);
+        const border=side>4.53&&side<4.73;
+        const lawn=extended?side>4.73:side>18;
+        const mat=lawn?surfaces.grass:border?granite:m.streetPavers;
+        const color=lawn?'#c5cfae':border?'#c3c4b8':side>3.96?'#d3cbbb':'#e6e1d3';
+        const rise=v=>.15*clamp((Math.abs(v)-4.53)/.20,0,1);
+        const corner=(v,at)=>[v,height(at,v)+rise(v),s-at];
+        const points=[corner(x,a),corner(r,a),corner(r,d),corner(x,d)];
+        const metres=lawn?3.8:3.1;
+        b.quad(mat,points.flat(),color,points.flatMap(([px,,z])=>[px/metres,(s-z)/metres]));
+      }
+    }
+  }
+  function parkEntry(b,m){
+    const p=landscapeSurfaces(m),z=-5.35;
+    for(const side of [-1,1]){
+      const x=side*4.68,y=ground(parkStart-z,x)+.16;
+      b.box(p.stone,x,y+.50,z,.43,1.0,.48,'#ccc6b7');
+      b.box(p.stone,x,y+1.04,z,.53,.095,.55,'#b3b0a5');
+      const far=x+side*.49;
+      for(const h of [.25,.92])b.beam(m.solid,[x,y+h,z-.20],[far,y+h,z-2.28],.036,'#434d46');
+      for(let j=0;j<=10;j++){
+        const t=j/10;
+        b.beam(m.solid,[x+(far-x)*t,y+.19,z-.20-2.08*t],[x+(far-x)*t,y+1.07,z-.20-2.08*t],.026,'#475148');
+      }
+    }
+    const x=-5.57,y=ground(parkStart-z,x)+.16;
+    b.box(m.solid,x,y+.92,z,.079,1.84,.086,'#474e49');
+    frontSign(b,m,x,z,y+1.25,'ГОРКА',1.30,.53,'#344e42','#eae5d8','ПАРК');
+  }
+  function promenade(b,m,s,bay,add){
+    const p=landscapeSurfaces(m);
+    parkWalk(b,m,s,true);
+    for(const side of [-1,1]){
+      const random=rng(13183+bay*17+side);
+      for(let i=0;i<3;i++){
+        const at=1.6+i*5+random()*1.7,x=side*(8.1+random()*4);
+        landscapeTree(b,m,x,courseGround(s+at)+.13,-at,6.6+random()*3.1,(bay+i+(side<0?1:0))%3,941+bay*7+i+side);
+      }
+      const x=side*(6.55+.21*((bay+1)%3)),y=courseGround(s+8)+.15;
+      if((bay+(side>0?1:0))%2===0){
+        const lo=Math.min(x-side*.87,x+side*1.03),hi=Math.max(x-side*.87,x+side*1.03);
+        b.quad(m.streetPavers,[lo,y+.016,-5.7,hi,y+.016,-5.7,hi,y+.016,-10.3,lo,y+.016,-10.3],'#d2c8b7',[0,0,.7,0,.7,1.55,0,1.55]);
+        bench(b,m,x,y,-8);
+      }else lamp(b,m,x,courseGround(s+6)+.15,-6);
+      const seatWall=side<0?.56:.78;
+      for(let i=0;i<8;i++){
+        const at=i*2,x=side*(13+.8*Math.cos((s+at)*.057)),r=side*(13+.8*Math.cos((s+at+2)*.057));
+        const near=courseGround(s+at)+.15,far=courseGround(s+at+2)+.15;
+        const v=[[x,near,-at],[r,far,-at-2],[r,far+seatWall,-at-2],[x,near+seatWall,-at]];
+        b.quad(p.stone,v.flat(),'#c6c0af',[0,0,.85,0,.85,.39,0,.39]);
+        b.beam(p.stone,v[2],v[3],.09,'#d7d0bc');
+        const u=x+side*9,w=r+side*9;
+        b.quad(p.grass,[...v[3],u,near+seatWall+1.2,-at,w,far+seatWall+1.2,-at-2,...v[2]],'#bdc5a6',[0,0,2.7,0,2.7,.7,0,.7]);
+      }
+      parkCourtyard(b,m,side,bay+15);
+    }
+    if(bay===1||bay===3)add('shopper',bay===1?-6.65:6.25,8.35,bay===1?1.39:-1.55,'look',.4,.15);
+    if(bay===3){
+      const x=5.45,y=courseGround(s+12)+.15;
+      b.box(m.solid,x,y+.84,-12,.084,1.68,.084,'#515950');
+      frontSign(b,m,x,-12,y+1.13,'ПОКРОВСКИЙ',1.4,.40,'#364c43','#e8e4d7','БУЛЬВАР');
+    }
+  }
+  function extensionBlock(s,m){
+    const group=new T.Group(),b=new Batch(s),slots=[];
+    const bay=(s-historicParkEnd)/block;
+    const add=(role,x,pos,angle,action,rank,footOffset=.15)=>slots.push({
+      role,x,z:-pos,at:s+pos,angle,y:courseGround(s+pos,x)+footOffset,footOffset,action,rank,variant:(bay+slots.length)%3,node:null
+    });
+    promenade(b,m,s,bay,add);
+    b.finish(group,s,courseLine,false);
+    group.matrixAutoUpdate=false;
+    group.traverse(n=>{if(n.isMesh&&!n.material.transparent){n.castShadow=true;n.receiveShadow=true;}});
+    return {s,index:s/block,layoutS:historicParkEnd,group,slots,bay:-1,scenery:null,turn:NaN};
+  }
+  // Positions follow the street lanterns and planting beds in each authored section.
+  function windAnchor(s){
+    const i=s/block;
+    if(s<80)return i%2===0?[i===2?-6.65:7.64,13.38]:null;
+    if(s<parkStart)return null;
+    if(s<historicParkEnd){
+      if(i%2!==0)return null;
+      const side=i%4===0?-1:1;
+      return [side*(5.76+.31*(i%2)),side<0?3.12:11.64];
+    }
+    if(s<avenueEnd){
+      const bay=(s-historicParkEnd)/block;
+      if(bay%2!==0)return null;
+      return [6.55+.21*((bay+1)%3),6];
+    }
+    if(s<laneEnd)return s===304?[8.23,2.50]:s===336?[-6.56,11.89]:null;
+    const layout=layoutPhase(s);
+    if(layout>=metro.entry&&layout<metro.exit)return null;
+    if(i%2===0)return null;
+    const side=i%4===3?-1:1,x=layout<metro.entry?5.66:5.35;
+    return [side*x,side<0?3.15:11.2];
+  }
+  function addSidewalkWind(chunk,m){
+    const s=chunk.s,anchor=windAnchor(s);
+    if(!anchor)return chunk;
+    const [x,at]=anchor,side=Math.sign(x),seed=s*.3187,variant=(s/block)%3;
+    const ink=['#47777c','#526d77','#5d776d'][variant];
+    const body=['#c0ddd0','#a4d3de','#c5d6b7'][variant],light='#f7edc9';
+    const colors=[],index=[],palette=new Map();
+    function tint(hex){
+      if(!palette.has(hex))palette.set(hex,new T.Color(hex));
+      const col=palette.get(hex);colors.push(col.r,col.g,col.b);
+    }
+    // Three unequal brush marks follow the same lift around the pole. Each is a thin
+    // twisted surface with a dark lower edge, a flat colour and a narrow light margin.
+    const strokes=[
+      {from:.035,to:.54,steps:24,radius:.132,lift:0,back:0},
+      {from:.16,to:.47,steps:13,radius:.052,lift:.225,back:.16},
+      {from:.64,to:.98,steps:17,radius:.078,lift:.055,back:-.09}
+    ];
+    for(const stroke of strokes){
+      stroke.first=colors.length/3;
+      for(let j=0;j<=stroke.steps;j++){
+        for(const color of [ink,ink,body,body,light,light])tint(color);
+        if(j<stroke.steps)for(const offset of [0,2,4]){
+          const a=stroke.first+j*6+offset;index.push(a,a+6,a+7,a,a+7,a+1);
+        }
+      }
+    }
+    // Narrow, asymmetrical, folded elm-like leaves catch the same gust at different heights.
+    const paints=[['#b95d3d','#eaac63'],['#988641','#d2ba6e'],['#75855b','#adc18a'],['#9b6150','#d58865']];
+    const leaves=Array.from({length:8},(_,i)=>{
+      const first=colors.length/3,p=paints[(i+variant)%paints.length];
+      for(const color of [p[0],p[0],p[1],p[1],p[0],p[0],p[1],p[0]])tint(color);
+      for(const n of [0,1,6,1,2,6,2,3,6,3,4,6,4,5,6,5,0,6,0,7,5])index.push(first+n);
+      return {first,length:.28+.095*(1+Math.sin(i*2.79+seed)),phase:i*2.40+seed,speed:.74+.12*Math.sin(i+.4)};
+    });
+    const geometry=new T.BufferGeometry(),pos=new T.BufferAttribute(new Float32Array(colors.length),3);
+    pos.setUsage(T.DynamicDrawUsage);geometry.setAttribute('position',pos);
+    geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));geometry.setIndex(index);
+    geometry.boundingSphere=new T.Sphere(new T.Vector3(0,1.52,0),4.8);
+    if(!m.sidewalkWind)m.sidewalkWind=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide});
+    const mesh=new T.Mesh(geometry,m.sidewalkWind);mesh.name='SidewalkWind';
+    mesh.position.set(x+courseLine(s+at)-courseLine(s),courseGround(s+at,x)+.16,-at);
+    chunk.group.add(mesh);
+    const edge=[-1,-.55,-.55,.76,.76,1];
+    const blade=[[0,0],[-.27,.20],[-.30,.58],[.09,1],[.32,.62],[.25,.25],[.02,.52],[-.065,-.25]];
+    let last=-Infinity;
+    function pose(time,visible,moving){
+      mesh.visible=visible&&moving;
+      if(!mesh.visible)return;
+      const held=Math.floor(time*24)/24;
+      if(held===last)return;last=held;
+      const pulse=held*.95+seed;
+      for(const st of strokes){
+        for(let j=0;j<=st.steps;j++){
+          const f=j/st.steps,u=st.from+(st.to-st.from)*f+.045*Math.sin(pulse*.83+st.from*4);
+          const a=-2.56+u*5.79+.18*Math.sin(pulse+u*2.6);
+          const bend=.16*Math.sin(pulse*1.10+5.0*u);
+          const cx=side*(1.31*Math.cos(a)+.21*Math.sin(u*6+pulse));
+          const cy=.77+1.79*u+.31*Math.sin(a+.3)+bend+st.lift;
+          const cz=2.92-5.64*u+1.21*Math.sin(a)+st.back;
+          const width=st.radius*Math.pow(Math.sin(Math.PI*f),.72)*(.83+.17*Math.sin(7*u+pulse));
+          const twist=a*.64+.25*Math.sin(pulse+u*3);
+          for(let k=0;k<6;k++){
+            const e=edge[k]*width;
+            pos.setXYZ(st.first+j*6+k,cx+side*.37*Math.cos(twist)*e,cy+e,cz+.55*Math.sin(twist)*e);
+          }
+        }
+      }
+      for(let i=0;i<leaves.length;i++){
+        const leaf=leaves[i],a=held*leaf.speed+leaf.phase,drift=.76+.12*i;
+        const cx=side*(Math.cos(a)*drift+.13*Math.cos(a*1.7+i));
+        const cy=.83+.154*i+.43*Math.sin(a+.72*i)+.14*Math.sin(a*1.9);
+        const cz=Math.sin(a)*(1.08+i*.13)+.58*Math.sin(a*.68+i);
+        const spin=a*.8+i*1.7,pitch=.32+.68*Math.sin(a*1.8+i),roll=.65*Math.cos(a*.9+i*1.4);
+        const co=Math.cos(spin),si=Math.sin(spin),cp=Math.cos(pitch),sp=Math.sin(pitch);
+        const cr=Math.cos(roll),sr=Math.sin(roll),size=leaf.length;
+        for(let k=0;k<blade.length;k++){
+          const across=blade[k][0]*size,along=(blade[k][1]-.5)*size;
+          const fold=k===6?.19*size:0;
+          const lift=across*sr+fold*cr,wide=across*cr-fold*sr;
+          pos.setXYZ(leaf.first+k,cx+along*co*cp-wide*si-lift*sp*co,
+            cy+along*sp+lift*cp,cz+along*si*cp+wide*co-lift*sp*si);
+        }
+      }
+      pos.needsUpdate=true;
+    }
+    pose(0,true,true);chunk.updateWind=pose;return chunk;
+  }
+
+  function makeCourseBlock(i,m,actors){
+    const s=i*block;
+    if(s>=historicParkEnd&&s<avenueEnd)return addSidewalkWind(extensionBlock(s,m),m);
+    const boulevard=s>=avenueEnd&&s<laneEnd;
+    const chunk=makeBlock(boulevard?5+(s-avenueEnd)/block:layoutPhase(s)/block,m,actors,boulevard?s:null);
+    chunk.layoutS=chunk.s;
+    const shift=s-chunk.s;
+    chunk.s=s;
+    for(const slot of chunk.slots)slot.at+=shift;
+    if(chunk.resident)chunk.resident.at+=shift;
+    return addSidewalkWind(chunk,m);
+  }
+
   function walkShopper(slot,chunkStart,time,actors){
     const side=Math.sign(slot.x),straight=5.1,radius=.41,turn=Math.PI*radius;
     const distance=time*(1.16+.065*slot.variant)+slot.at*.31;
@@ -2845,18 +3170,37 @@
       dx=-dir*side*Math.sin(angle);dz=dir*Math.cos(angle);
     }
     const at=chunkStart-z;
-    slot.node.position.set(x+roadLine(at)-roadLine(chunkStart),ground(at,x)+slot.footOffset,z);
-    slot.node.rotation.y=Math.atan2(-dx,-dz)-Math.atan(roadSlope(at));
+    slot.node.position.set(x+courseLine(at)-courseLine(chunkStart),courseGround(at,x)+slot.footOffset,z);
+    slot.node.rotation.y=Math.atan2(-dx,-dz)-Math.atan(courseSlope(at));
     actors.pose(slot.node,distance,'walk',1);
   }
-  function create(scene,callbacks={}) {
-    const m=makeMaterials(), actors=global.KGActors || null;
+  function mapMaterials(){
+    const m=makeMaterials();
     m.posters=new T.MeshLambertMaterial({map:posterTexture(),side:T.DoubleSide,vertexColors:true});
-    const sky=makeSky(scene,m),blocks=Array.from({length:period/block},(_,i)=>makeBlock(i,m,actors));
+    return m;
+  }
+  async function prepareMap(progress,yieldFrame){
+    const m=mapMaterials(),blocks=[],actors=global.KGActors||null;
+    const count=courseLength/block;
+    let slice=performance.now();
+    for(let i=0;i<count;i++){
+      blocks.push(makeCourseBlock(i,m,actors));
+      progress((i+1)/count);
+      if(performance.now()-slice>11){await yieldFrame();slice=performance.now();}
+    }
+    return {m,blocks};
+  }
+  function create(scene,callbacks={}) {
+    const period=courseLength,phase=coursePhase,roadLine=courseLine,roadSlope=courseSlope,ground=courseGround;
+    const actors=global.KGActors || null;
+    const m=callbacks.preparedMap?.m||mapMaterials();
+    const blocks=callbacks.preparedMap?.blocks||Array.from({length:period/block},(_,i)=>makeCourseBlock(i,m,actors));
+    const sky=makeSky(scene,m);
     const streetScenes=blocks.filter(chunk=>chunk.scenery).map(chunk=>chunk.scenery);
     const distantTunnel=stationVista();
     scene.add(distantTunnel);
-    const pool=new Map(),occupied=new Set(),settings={events:.65,npcs:.7};
+    const pool=new Map(),occupied=new Set(),settings={events:.65,npcs:.7,motion:true};
+    const reducedClubMotion=global.matchMedia?.('(prefers-reduced-motion: reduce)');
     const actorAhead=48,actorBehind=9;
     const lines=Object.keys(window.KGResidentLines);
     let lastEvent=-Infinity,previous=-Infinity,runSeed=Math.random()*100000|0;
@@ -2871,6 +3215,9 @@
       if(!pool.has(key))pool.set(key,[]);
       slot.node.removeFromParent();
       slot.node.visible=true;
+      const accessory=global.KGVenues.workAccessory(slot.node.userData.joints,slot.action);
+      if(accessory)accessory.visible=true;
+      if(global.KGVenues.performances[slot.action])actors.pose(slot.node,0,'idle',1);
       pool.get(key).push(slot.node);
       slot.node=null;
       occupied.delete(slot);
@@ -2918,9 +3265,11 @@
       }
     }
     function update(distance,dt,time){
-      const p=phase(distance),origin=roadLine(p),slope=roadSlope(p);
-      sky.userData.skyPlane.rotation.y=sky.userData.bearing+Math.atan(slope);
-      sky.userData.skyline.position.x=-115*slope-origin;
+      const p=layoutPhase(distance),origin=roadLine(distance);
+      const outside=(p<metro.entry||p>=metro.exit)&&(p<clubRoom.entrance-2||p>clubRoom.exit+2);
+      const windMotion=settings.motion&&!reducedClubMotion?.matches;
+      sky.userData.skyPlane.rotation.y=sky.userData.bearing;
+      sky.userData.skyline.position.x=-origin;
       const surfaceVisible=!(p>metro.lower+26&&p<metro.upper-26);
       const farAt=p-distantTunnel.position.z,farBlend=clamp((metro.upper-12-farAt)/18,0,1);
       distantTunnel.visible=farAt>metro.lower+4&&farBlend>0;
@@ -2943,19 +3292,21 @@
         const turn=Math.round((distance+43-chunk.s)/period);
         const delta=distance-(chunk.s+turn*period);
         const visible=delta>=-124 && delta<32;
+        if(chunk.updateWind)chunk.updateWind(time,outside&&delta>=-62&&delta<26,windMotion);
         if(visible && !chunk.group.parent)scene.add(chunk.group);
         if(!visible && chunk.group.parent)scene.remove(chunk.group);
         if(visible){
           const g=chunk.group;
+          if(chunk.updateDoors)chunk.updateDoors(p);
           if(chunk.bay>=0){
-            const wanted=streetScenes[districtIndex(chunk.s,turn)*(districtLength/block)+chunk.bay];
+            const wanted=streetScenes[districtIndex(chunk.layoutS,turn)*(districtLength/block)+chunk.bay];
             if(chunk.scenery!==wanted || wanted.parent!==g){
               if(chunk.scenery.parent===g)g.remove(chunk.scenery);
               g.add(wanted);chunk.scenery=wanted;
             }
           }
-          g.position.set(roadLine(chunk.s)-origin+delta*slope,0,delta);
-          g.matrix.set(1,0,slope,g.position.x, 0,1,0,0, 0,0,1,delta, 0,0,0,1);
+          g.position.set(roadLine(chunk.s)-origin,0,delta);
+          g.matrix.makeTranslation(g.position.x,0,delta);
           g.matrixWorldNeedsUpdate=true;
         }
         if(chunk.above)chunk.above.visible=surfaceVisible;
@@ -2988,7 +3339,16 @@
           slot.node.position.set(slot.x-walk,strolling?ground(chunk.s-slot.z-offset,slot.x)+slot.footOffset:slot.y,slot.z+walk*.42+offset);
           slot.node.position.x+=roadLine(chunk.s-slot.node.position.z)-roadLine(chunk.s);
           slot.node.rotation.y=strolling?Math.PI*(.5+.5*clamp(Math.cos(phase)*4,-1,1)):slot.angle+Math.sin(time+slot.x)*.028;
-          if(rel>-32)actors.pose(slot.node,time+slot.variant*1.7,strolling?'walk':eventStrength>0&&slot.action!=='exit'?slot.action:'idle',1);
+          const performance=global.KGVenues.performances[slot.action];
+          if(performance && slot.node.userData.joints){
+            const active=settings.motion && !reducedClubMotion?.matches && settings.events>slot.rank;
+            const t=(active?time:0)+slot.variant*1.7;
+            slot.node.rotation.y=slot.angle;
+            actors.pose(slot.node,t,'idle',1);
+            performance(slot.node.userData.joints,t);
+            const accessory=global.KGVenues.workAccessory(slot.node.userData.joints,slot.action);
+            if(accessory)accessory.visible=false;
+          }else if(rel>-32)actors.pose(slot.node,time+slot.variant*1.7,strolling?'walk':eventStrength>0&&slot.action!=='exit'?slot.action:'idle',1);
           if(slot.action==='sit')global.KGVenues.seat(slot.node,time);
         }
         const resident=chunk.resident;if(!resident)continue;
@@ -3020,10 +3380,16 @@
       for(const chunk of blocks)chunk.turn=NaN;
     }
     function setSettings(next){
+      if(typeof next?.motion==='boolean')settings.motion=next.motion;
       for(const k of ['events','npcs'])if(Number.isFinite(next?.[k]))settings[k]=clamp(next[k],0,1);
     }
     update(0,0,0);
-    return {update,reset,setSettings,prepare,clubGain,parkedBus:blocks[0].parkedBus};
+    return {update,reset,setSettings,prepare,clubGain:s=>clubGain(layoutPhase(s)),parkedBus:blocks[0].parkedBus};
   }
-  global.KGWorld={create,prepareSky,ground,cameraGround,ceiling,zone,clubGain,underground,turnstileDistance,passageGateOffset,passageGateHeight,onEntryStairs,stationNight,entranceView,period,roadLine,roadSlope};
+  global.KGWorld={create,prepareSky,prepareMap,ground:courseGround,cameraGround:courseCameraGround,ceiling:s=>ceiling(layoutPhase(s)),
+    zone:courseZone,clubGain:s=>clubGain(layoutPhase(s)),underground:s=>underground(layoutPhase(s)),
+    turnstileDistance:courseTurnstile,passageGateOffset:coursePassage,passageGateHeight,
+    onEntryStairs:s=>onEntryStairs(layoutPhase(s)),stationNight:s=>stationNight(layoutPhase(s)),entranceView:s=>entranceView(layoutPhase(s)),
+    period:courseLength,courseStart,roadLine:courseLine,roadSlope:courseSlope,clubRoom,
+    clubInterior:s=>clubInterior(layoutPhase(s)),clubPace:s=>clubPace(layoutPhase(s))};
 })(window);

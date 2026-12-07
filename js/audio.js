@@ -3,6 +3,7 @@ window.KGAudioFiles = {million: '', arrest: ''};
 
 window.KGAudio = (() => {
   let context, master, musicMix, background, music, fx, duckTimer;
+  let bass,roomReturn,lastRoom=-1;
   const musicGain = .5;
   const chaseGain = .22;
   const targets = new WeakMap();
@@ -16,16 +17,6 @@ window.KGAudio = (() => {
   let cueLoading, sirenVoice, impactVoice, sirenPosition, sirenFilter, sirenDistance;
   let lastSirenAt = -Infinity;
   let chaseSource = null, chaseStarted = 0, chaseOffset = 0, lastShout = -Infinity;
-  function playbackSession() {
-    // iOS otherwise uses an ambient session, which can obey the silent switch.
-    // Keep this optional: other browsers may not implement Audio Session yet.
-    try {
-      if (navigator.audioSession && navigator.audioSession.type!=='playback') {
-        navigator.audioSession.type='playback';
-      }
-    } catch { /* Session support must not prevent Web Audio from starting. */ }
-  }
-  playbackSession();
   function gain(node, volume) {
     if (node && targets.get(node)!==volume) {
       node.gain.setTargetAtTime(volume,context.currentTime,.065);
@@ -58,7 +49,6 @@ window.KGAudio = (() => {
     oscillator.onended = () => { oscillator.disconnect(); envelope.disconnect(); };
   }
   function unlock() {
-    playbackSession();
     try {
       if (!context) {
         const AC = window.AudioContext || window.webkitAudioContext;
@@ -68,7 +58,14 @@ window.KGAudio = (() => {
         musicMix=context.createGain();
         musicMix.gain.value=musicGain;
         master.connect(context.destination); background.connect(musicMix).connect(master);
-        music.connect(background); fx.connect(master);
+        // The same song follows the runner through the doorway. Only its room response changes.
+        bass=context.createBiquadFilter(); bass.type='lowshelf'; bass.frequency.value=185;
+        music.connect(bass).connect(background);
+        const reflection=context.createDelay(.1),damping=context.createBiquadFilter();
+        reflection.delayTime.value=.047; damping.type='lowpass'; damping.frequency.value=2700;
+        roomReturn=context.createGain();roomReturn.gain.value=0;
+        bass.connect(reflection).connect(damping).connect(roomReturn).connect(background);
+        fx.connect(master);
         volumes();
       }
       if (context.state === 'suspended' || context.state === 'interrupted') {
@@ -90,23 +87,47 @@ window.KGAudio = (() => {
     if (!document.hidden && context) unlock();
   });
   window.addEventListener('pageshow',()=>{if(context)unlock();});
-  function decodeCue(base64) {
+  function decodeCue(base64,decoder) {
     const bytes=typeof Uint8Array.fromBase64==='function'
       ? Uint8Array.fromBase64(base64)
       : Uint8Array.from(atob(base64),c=>c.charCodeAt(0));
-    return context.decodeAudioData(bytes.buffer);
+    return decoder.decodeAudioData(bytes.buffer);
+  }
+  const customClips=new Map();
+  function prepareCustomClips(){
+    const urls=new Set(['million','arrest'].map(k=>window.KGAudioFiles?.[k]).filter(Boolean));
+    for(const url of urls){
+      if(customClips.has(url))continue;
+      const media=new Audio(),item={media,ready:false,loading:null};
+      customClips.set(url,item);
+      item.loading=new Promise(resolve=>{
+        const finish=()=>{
+          clearTimeout(timer);
+          for(const event of ['canplaythrough','error'])media.removeEventListener(event,finish);
+          item.ready=media.readyState>=3&&!media.error;resolve();
+        };
+        const timer=setTimeout(finish,12000);
+        for(const event of ['canplaythrough','error'])media.addEventListener(event,finish);
+        media.preload='auto';media.src=url;media.load();
+      });
+    }
+    return Promise.all([...urls].map(url=>customClips.get(url).loading));
   }
   function prepareCues() {
-    if (!context || !window.KGShortCues) return;
+    const specials=prepareCustomClips();
+    if (!window.KGShortCues) return specials;
     if (!cueLoading) {
+      const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;
+      const decoder=context||(Offline?new Offline(1,1,44100):null);
+      if(!decoder)return specials;
       const cues={...window.KGShortCues,...window.KGResidentLines};
       const million=window.KGDinastiya;
       if (million) cues.million=million.slice(million.indexOf(',')+1);
       cueLoading=Promise.all(Object.entries(cues).map(async ([name,base64])=>{
-        try { cueBuffers[name]=await decodeCue(base64); } catch (error) { console.warn('Audio cue could not be decoded:',name,error); }
+        try { cueBuffers[name]=await decodeCue(base64,decoder); } catch (error) { console.warn('Audio cue could not be decoded:',name,error); }
       }));
     }
-    return cueLoading;
+    return Promise.all([cueLoading,specials]);
   }
   function playCue(buffer, output, level, attack, fade, limit=buffer.duration) {
     const source=context.createBufferSource(), envelope=context.createGain();
@@ -147,7 +168,12 @@ window.KGAudio = (() => {
     set(sound.level.gain,(1-.12*behind)/(1+(distance/30)**2));
     set(sound.filter.frequency,(8400-1650*behind)/(1+distance/92));
   }
-  function listenAt(x,y,s,slope){
+  function listenAt(x,y,s,slope,room=0){
+    if(bass && room!==lastRoom){
+      bass.gain.setTargetAtTime(3.2*room,context.currentTime,.11);
+      gain(roomReturn,.14*room);
+      lastRoom=room;
+    }
     ears.x=x;ears.y=y;ears.s=s;ears.slope=slope;
     for(const sound of speechSources)placeSpeech(sound,false);
   }
@@ -297,8 +323,10 @@ window.KGAudio = (() => {
     stopClip();
     const url = window.KGAudioFiles[name], serial = clipSerial;
     duckUntil = performance.now() + 1350; volumes();
-    if (!url) { fallback(name); return; }
-    clip = new Audio(url);
+    const prepared=customClips.get(url);
+    if(!prepared?.ready){fallback(name);return;}
+    clip=prepared.media;
+    clip.currentTime=0;
     clipGain = name==='million' ? musicGain : 1;
     duckUntil = Infinity; volumes();
     clip.onended = () => { if (serial===clipSerial) { stopClip(); volumes(); } };

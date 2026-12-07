@@ -3,17 +3,17 @@
 (function(global){
   'use strict';
   const firstTrip=[
-    [39,1],[107,0],[141,1,2],[175,2],[208,0,1],[258,2]
+    [39,1],[336,2],[365,0,1],[392,2],[916,0],[1094,1,2]
   ];
   const laterTrips=[
-    [35,1],[91,0,1],[130,2],[169,1,2],[207,0],[258,1]
+    [35,1],[336,1,2],[364,0],[392,1],[916,0,1],[1094,2]
   ];
   const leadTime=1.65, smokeLayer=1;
   const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
   const smooth=n=>{const t=clamp(n,0,1);return t*t*(3-2*t);};
   const laneAt=(row,i,lap)=>(row[i]+lap)%3;
-  const smokeStart=lap=>lap===0?83:65;
-  const smokeEnd=lap=>lap===0?161:151;
+  const smokeStart=lap=>316;
+  const smokeEnd=lap=>350;
   function inSmoke(s,period,margin=0){
     const lap=Math.floor(s/period),pos=s-lap*period;
     return pos>=smokeStart(lap)-5-margin&&pos<=smokeEnd(lap)+6+margin;
@@ -375,14 +375,14 @@
       return began;
     }
     function pose(position,clock,alpha=1){
-      const center=world.roadLine(position),slope=world.roadSlope(position);
-      const drift=s=>world.roadLine(s)-center-(s-position)*slope;
+      const center=world.roadLine(position);
+      const drift=s=>world.roadLine(s)-center;
       for(const car of cars){
         car.model.visible=car.active;
         if(!car.active)continue;
         const x=lanes[car.lane],s=car.previousS+(car.s-car.previousS)*alpha;
         car.model.position.set(x+drift(s),world.ground(s,x),position-s);
-        car.model.rotation.y=-Math.atan(world.roadSlope(s)-slope);
+        car.model.rotation.y=-Math.atan(world.roadSlope(s));
         car.model.rotation.x=Math.atan((world.ground(s+.7,x)-world.ground(s-.7,x))/1.4);
         const timeToCar=(s-position-2.15)/(roadSpeed+car.velocity);
         for(const part of car.body)part.visible=density<.96||timeToCar<1.20;
@@ -390,7 +390,7 @@
       }
       const currentLap=Math.floor(position/world.period),start=currentLap*world.period+smokeStart(currentLap);
       const npcAt=start+4.4,remain=npcAt-position,side=currentLap%2===0?-1:1;
-      smoker.visible=remain<Math.max(38,roadSpeed*3.3)&&remain>-6;
+      smoker.visible=world.zone(position).id!=='park'&&remain<Math.max(38,roadSpeed*3.3)&&remain>-6;
       sticker.visible=smoker.visible && remain>1 && remain<roadSpeed*1.95+4.4;
       bank.begin(clock,cars,-side,breathAge);
       if(smoker.visible){
@@ -404,7 +404,7 @@
           sticker.material.rotation=side*(.08+pop*.3);
           sticker.position.copy(smoker.position);sticker.position.y+=2.42+pop*.16;
         }
-        smoker.rotation.y=side*1.50-Math.atan(world.roadSlope(npcAt)-slope);
+        smoker.rotation.y=side*1.50-Math.atan(world.roadSlope(npcAt));
         actors.pose(smoker,clock,'idle',1);
         const inhale=smooth(((position-start)/roadSpeed+2.55)/.76);
         const hold=inhale*(1-smooth((breathAge+.01)/.38));

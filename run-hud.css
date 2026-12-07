@@ -82,7 +82,6 @@
   display: flex;
   flex-direction: column;
   align-items: start;
-  justify-content: center;
   min-width: 0;
   width: max-content;
   max-width: 100%;
@@ -92,7 +91,15 @@
   text-transform: uppercase;
   transform-origin: left top;
 }
-#distance { font-size: 1.50em; line-height: 1.04; white-space: nowrap; }
+#zone { max-width: 100%; font-size: 1.50em; line-height: 1.04; overflow-wrap: anywhere; }
+#zone.zone-gates {
+  display: block;
+  width: calc(172 * var(--u));
+  height: calc(25 * var(--u));
+  font-size: 0;
+  background: url("assets/art/hud-zone-gates.webp") left center / contain no-repeat;
+}
+#distance { margin-top: .08em; font-size: 1.32em; white-space: nowrap; }
 .score {
   display: flex;
   align-items: center;
@@ -202,15 +209,17 @@
   font: 650 clamp(11px,1vw,15px)/1.22 var(--sans);
 }
 .toast {
-  top: max(66px, 12%);
-  margin: 0;
+  position: static;
+  transform: none;
+  align-self: center;
+  margin-top: .80em;
   text-transform: uppercase;
   font-size: .99em;
   line-height: 1.16;
 }
 @media (max-width: 560px) {
   .street { padding-inline: .62em .72em; }
-  #distance { font-size: 1.40em; }
+  #zone { font-size: 1.40em; }
   #score[data-digits="medium"] { font-size: 1.79em; }
   #score[data-digits="long"] { font-size: 1.35em; }
   #hud:has(.buff:not([hidden])) .tip {
@@ -221,13 +230,17 @@
   }
 }
 @media (max-width: 460px) {
-  .hud-top { column-gap: .45em; }
-  .hud-left { align-items: center; }
-  .street { flex-shrink: 0; }
+  .hud-top { column-gap: 1.8em; row-gap: .64em; }
+  /* When the labels need more room, the score spans row one. Only the loot
+     counter competes with the location for space on row two. */
+  #hud.needs-room .hud-top :is(.hud-left,.hud-right) { display: contents; }
+  .hud-top #pause { grid-area: 1 / 1; justify-self: start; }
+  .hud-top .score { grid-area: 1 / 1 / 2 / -1; justify-self: end; }
+  .hud-top .street { grid-area: 2 / 1; justify-self: start; transform-origin: 20% top; }
+  .hud-top .loot { grid-area: 2 / 2; justify-self: end; }
 }
 @media (max-width: 360px) {
-  .street { padding-inline: .35em .45em; }
-  #distance { font-size: 1.2em; }
+  .hud-top :is(.hud-left,.hud-right) { display: contents; }
   #buff-energy .buff-label span { font-size: 1.03em; }
 }
 @media (max-height: 480px) and (orientation: landscape) {
@@ -237,7 +250,7 @@
 }
 @media (forced-colors: active) {
   #hud .street,#hud #pause,#hud .buff,#hud .loot,#hud .score,#hud .tip,#hud .toast { background: Canvas; color: CanvasText; }
-  #hud #buff-hooves .buff-label span { width: auto; height: auto; font-size: 1em; background: none; }
+  #hud #zone.zone-gates,#hud #buff-hooves .buff-label span { width: auto; height: auto; font-size: 1em; background: none; }
   #hud #multi { background: Canvas; color: CanvasText; }
   #hud .buff-track { forced-color-adjust: none; }
 }

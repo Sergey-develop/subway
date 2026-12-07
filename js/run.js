@@ -4,12 +4,12 @@
 
   const LANES = [-2.7, 0, 2.7];
   const DRAW_AHEAD = 110;
-  const COURSE_START = 548;
+  const COURSE_START = global.KGWorld?.courseStart ?? 548;
   const runDistance=coursePosition=>Math.max(0,coursePosition-COURSE_START);
   const START_SPEED = 9.3;
   const MAX_SPEED = 28;
   function speedAt(coursePosition) {
-    return MAX_SPEED - (MAX_SPEED - START_SPEED) * Math.exp(-runDistance(coursePosition)/510);
+    return MAX_SPEED-(MAX_SPEED-START_SPEED)*Math.exp(-runDistance(coursePosition)/510);
   }
   const STEP = 1 / 90;
   const ROOF = 2.65;
@@ -57,14 +57,16 @@
   // Half-width, half-length along the route, height and type of impact.
   const shapes = {
     bus: [1.175, 3.8, ROOF, 'hard'], car: [1.02, 2.15, 1.40, 'hard'],
-    bin: [0.78, 0.62, 1.22, 'soft'], fence: [1.08, 0.24, 1.04, 'soft'],
+    bin: [0.734, 0.464, 1.19, 'soft'], fence: [1.08, 0.24, 1.04, 'soft'],
     block: [1.06, 0.36, 0.86, 'soft'], dome: [0.54, 0.54, 0.50, 'soft'],
-    planter: [0.95, 0.55, 0.91, 'soft'], bollard: [0.30, 0.30, 0.76, 'soft'],
+    planter: [0.926, 0.476, 0.904, 'soft'], bollard: [0.30, 0.30, 0.76, 'soft'],
     chain: [1.08, 0.22, 0.74, 'soft'], bench: [1.04, 0.42, 0.87, 'soft'],
     bar: [1.10, 0.26, 1.45, 'bar'], passenger: [0.34, 0.30, 1.68, 'soft'],
     metro: [0.36, 0.30, 1.74, 'soft'], wetFloor:[0.18,.19,.61,'soft'],serviceCart:[.34,.46,.88,'soft'],
     vending:[.68,.46,2.13,'hard'], scissorGate:[1.04,.24,1.08,'soft'],
-    deliveryTrolley:[.47,.43,1.23,'soft']
+    deliveryTrolley:[.47,.43,1.23,'soft'],
+    soundCase:[.57,.35,.76,'soft'],
+    clubTable:[.455,.455,1.05,'soft']
   };
   const streetProps = ['fence','block','dome','bin','planter','bollard','chain','bench','car','bar'];
   const parkProps = ['bench','planter','fence','dome','chain','bar'];
@@ -88,6 +90,37 @@
 
   const approachDistance=e=>e.behavior==='incoming'?(e.brisk?8.2:2.4):0;
 
+  // Reserve the entire room in one pass so outdoor traffic and barriers cannot spill inside.
+  function clubRow(route,s,settings) {
+    const world=global.KGWorld,lap=Math.floor(s/world.period);
+    const entrance=lap*world.period+world.clubRoom.entrance,exit=lap*world.period+world.clubRoom.exit;
+    const old=route.safe,objects=[];
+    for(let at=entrance+1;at<exit;at+=6){
+      objects.push({type:'coin',lane:1,s:at,lift:.98});
+    }
+    if((settings.npcs??defaults.npcs)>0){
+      objects.push({type:'passenger',lane:2,s:entrance+16,behavior:'incoming',variant:lap%3});
+    }
+    if((settings.density??defaults.density)>0){
+      const guests=settings.npcs??defaults.npcs;
+      for(const [lane,side,at] of [[0,-1,entrance+14],[2,1,entrance+27]]){
+        const x=side*2.72;
+        objects.push({type:'clubTable',lane,x,s:at,yaw:side<0?.45:-.65});
+        if(guests>0)objects.push({type:'passenger',lane,x:x+side*.82,s:at-.34,
+          behavior:'atTable',facing:side*1.12,variant:side<0?2:1,posture:'look'});
+        if(guests>.45)objects.push({type:'passenger',lane,x:x+side*.71,s:at+.51,
+          behavior:'atTable',facing:side*2.12,variant:side<0?0:2,posture:'idle'});
+      }
+      const caseAt=entrance+34;
+      objects.push({type:'soundCase',lane:0,s:caseAt});
+      objects.push({type:'coin',lane:0,s:caseAt,lift:1.88});
+    }
+    route.safe=1;
+    route.end=exit+1;
+    route.next=exit+16;
+    return {s,safe:1,old,zone:'club',objects,front:entrance,end:route.end,pattern:'club'};
+  }
+
   function nextRow(route, zoneAt, settings, turnstileDistance=global.KGWorld?.turnstileDistance,
     onEntryStairs=global.KGWorld?.onEntryStairs) {
     const rnd = route.rnd;
@@ -95,6 +128,7 @@
     const s = route.next, n = route.index++;
     const old = route.safe;
     const zone = zoneAt(s).id;
+    if(zone==='club'&&global.KGWorld?.clubRoom)return clubRow(route,s,settings);
     const density = clamp(Number(settings.density ?? defaults.density), 0, 1);
     const pressure=density*(.45+.55*clamp(runDistance(s)/500,0,1));
     const adjacent=[old-1,old+1].filter(i=>between(i,0,2));
@@ -108,7 +142,7 @@
 
     // The full ramp and bus lie within this row's longitudinal reservation.
     // Reject locations near boundaries or on grades where their deck would tilt.
-    const suitableStreet = ['street','shayba','club'].includes(zone) &&
+    const suitableStreet = ['street','shayba'].includes(zone) &&
       [s - 7, s + 8.15].every(d => zoneAt(d).id === zone);
     const rooftop = n > 0 && suitableStreet && (n === 1 || rnd() < 0.19);
     let pattern='gate';
@@ -295,6 +329,7 @@
   }
 
   function npcMotion(e, distance, clock=0) {
+    if(e.behavior==='atTable')return {x:e.x,s:e.s,action:e.posture,direction:0};
     if(e.behavior==='intercept'){
       const age=e.diveAt===undefined?0:Math.max(0,clock-e.diveAt);
       const travel=smooth(clamp((age-METRO_AIM)/(METRO_LAND-METRO_AIM),0,1));
@@ -349,49 +384,66 @@
   }
 
   function makeSpeedStreaks(T) {
-    // Narrow strips at the edges of the camera leave the lanes and HUD clear.
+    // Six hand-spaced groups follow the camera's vanishing point. Each pair is
+    // a long downstroke and a shorter flick with a different taper and ink.
+    const groups=[
+      [-1,-.83,.08,.28], [1,-.53,.61,.22], [-1,-.20,.77,.17],
+      [1,.60,.34,.19], [-1,.49,.43,.15], [1,-.95,.94,.27]
+    ];
     const corners=[], streams=[], indices=[];
-    const random=i=>{const x=Math.sin(i*37.217)*43758.54;return x-Math.floor(x);};
-    for(let i=0;i<24;i++){
-      const start=corners.length/3,side=i%2?1:-1;
-      const height=-.96+random(i+1)*1.64,offset=random(i+50),weight=random(i+97);
-      for(const [w,u] of [[-1,0],[1,0],[-1,1],[1,1]]){
-        corners.push(w,u,side);streams.push(height,offset,weight);
+    for(const [side,height,phase,length] of groups){
+      for(let nib=0;nib<2;nib++){
+        const start=corners.length/3;
+        for(const u of [0,.16,.46,.74,1]){
+          for(const edge of [-1,1]){
+            corners.push(edge,u,side);
+            streams.push(height,phase,length,nib);
+          }
+        }
+        for(let i=0;i<8;i+=2){
+          const a=start+i;indices.push(a,a+1,a+2,a+1,a+3,a+2);
+        }
       }
-      indices.push(start,start+1,start+2,start+1,start+3,start+2);
     }
     const geo=new T.BufferGeometry();
     geo.setIndex(indices);
     geo.setAttribute('position',new T.Float32BufferAttribute(corners,3));
-    geo.setAttribute('stream',new T.Float32BufferAttribute(streams,3));
+    geo.setAttribute('stream',new T.Float32BufferAttribute(streams,4));
     const material=new T.ShaderMaterial({
-      uniforms:{elapsed:{value:0},strength:{value:0},aspect:{value:1}},
+      uniforms:{elapsed:{value:0},strength:{value:0},aspect:{value:1},daylight:{value:0},horizon:{value:.32},steer:{value:0}},
       transparent:true,depthWrite:false,depthTest:false,side:T.DoubleSide,
       vertexShader:`
-        attribute vec3 stream;
-        uniform float elapsed,strength,aspect;
-        varying vec2 strokeUv;
-        varying float opacity,hue;
+        attribute vec4 stream;
+        uniform float elapsed,strength,aspect,daylight,horizon,steer;
+        varying float opacity,across,colour,companion;
         void main(){
-          float p=fract(elapsed*(.68+.46*stream.z)+stream.y);
-          vec2 dir=vec2(position.z,stream.x-.08);
-          vec2 normal=normalize(vec2(-dir.y,dir.x*aspect));
-          normal.x/=aspect;
-          float radius=.69+.54*p*p;
-          float lengthUV=(.045+.097*p)*(.55+stream.z*.45);
-          vec2 screen=vec2(0.,.08)+dir*(radius+position.y*lengthUV);
-          screen+=normal*position.x*(.0011+.0019*stream.z)*(.30+.70*position.y);
+          float p=fract(elapsed*(.52+stream.y*.22)+stream.y);
+          float u=position.y,side=position.z,small=stream.w;
+          vec2 dir=vec2(side,stream.x-horizon);
+          vec2 normal=normalize(vec2(-dir.y,dir.x*aspect))/vec2(aspect,1.);
+          float radius=mix(.53,.87,p*p)+small*.063;
+          float len=stream.z*mix(.8,1.15,p)*mix(1.,.51,small);
+          vec2 screen=vec2(0.,horizon)+dir*(radius+u*len);
+          float sweep=sin(u*3.14159)*(.008+.005*stream.y)*side;
+          float width=sin(pow(u,.79)*3.14159)*mix(.0072,.0038,small);
+          screen+=normal*(sweep+small*(.024+.012*stream.y)+width*position.x);
+          // Pull the trailing side wider as the runner changes lane.
+          screen.x+=steer*.047*(1.-u)*daylight;
           gl_Position=vec4(screen,0.,1.);
-          strokeUv=position.xy;hue=stream.z;
-          opacity=strength*smoothstep(.03,.46,p)*(1.-smoothstep(.73,1.,p));
+          across=position.x;colour=stream.y;companion=small;
+          opacity=strength*smoothstep(.015,.23,p)*(1.-smoothstep(.66,.985,p));
         }`,
       fragmentShader:`
-        varying vec2 strokeUv;
-        varying float opacity,hue;
+        uniform float daylight;
+        varying float opacity,across,colour,companion;
         void main(){
-          float taper=(1.-abs(strokeUv.x))*sin(3.14159*strokeUv.y);
-          vec3 tint=mix(vec3(.69,.46,.54),vec3(.76,.71,.64),hue);
-          gl_FragColor=vec4(tint,opacity*taper*(.17+.18*hue));
+          vec3 coral=vec3(1.05,.074,.23),cyan=vec3(.035,.76,.92);
+          vec3 pigment=colour<.5?coral:cyan;
+          if(companion>.5)pigment=mix(pigment,vec3(1.,.86,.65),.74);
+          vec3 painted=mix(vec3(.054,.025,.104),pigment,smoothstep(-.46,-.20,across));
+          vec3 tint=mix(vec3(.65,.53,.61),painted,daylight);
+          float edge=1.-smoothstep(.77,1.,abs(across));
+          gl_FragColor=vec4(tint,opacity*edge*mix(.36,.93,daylight));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`
@@ -425,22 +477,30 @@
     renderer.toneMappingExposure = 1.0;
     const film=global.KGFilm?.create(T,renderer);
     const scene = new T.Scene();
-    const sunsetFog=new T.Color(0xb6b8b5), tunnelFog=new T.Color(0x333044);
+    const sunsetFog=new T.Color(0xa17791), tunnelFog=new T.Color(0x333044);
     const vaporHaze=new T.Color(0xaa9aa1);
-    const sunsetSky=new T.Color(0x9aaab7), tunnelSky=new T.Color(0x292738);
-    const skyLight=new T.Color(0xe5edfa), hallLight=new T.Color(0xa8adc7);
-    const bounce=new T.Color(0xb7afa2), hallBounce=new T.Color(0x72657c);
-    const streetSun=new T.Color(0xffedcf), hallSun=new T.Color(0xbccae4);
-    const streetRim=new T.Color(0xe7edf5), hallRim=new T.Color(0xcac7ed);
+    const sunsetSky=new T.Color(0x9a758f), tunnelSky=new T.Color(0x292738);
+    const skyLight=new T.Color(0xb9a4e3), hallLight=new T.Color(0xa8adc7);
+    const roomSky=new T.Color(0xe4ccb8),roomBounce=new T.Color(0x9c8177),roomFog=new T.Color(0x6b575b);
+    const bounce=new T.Color(0x846382), hallBounce=new T.Color(0x72657c);
+    const dayFog=new T.Color(0xacd8e6), daySky=new T.Color(0x9ed6ec);
+    const dayFill=new T.Color(0xd7edff), dayBounce=new T.Color(0xe5c4a4);
+    const daySun=new T.Color(0xffdfaa), dayRim=new T.Color(0xb0dbff);
+    const streetSun=new T.Color(0xffad8b), hallSun=new T.Color(0xbccae4);
+    const streetRim=new T.Color(0xc8b7ef), hallRim=new T.Color(0xcac7ed);
     scene.background = sunsetSky.clone();
-    scene.fog = new T.Fog(sunsetFog, 32, 127);
+    scene.fog = new T.Fog(sunsetFog, 40, 127);
     const camera = new T.PerspectiveCamera(57, 1, 0.12, 145);
-    const hemi = new T.HemisphereLight(skyLight, bounce, 1.12);
-    const sun = new T.DirectionalLight(streetSun, 1.60);
-    sun.position.set(-18, 28, -32);
-    const rim = new T.DirectionalLight(streetRim, .90);
+    const hemi = new T.HemisphereLight(skyLight, bounce, 1.16);
+    const sun = new T.DirectionalLight(streetSun, 1.48);
+    sun.position.set(-18, 12, -32);
+    const rim = new T.DirectionalLight(streetRim, .82);
     rim.position.set(6, 6, 7);
     scene.add(hemi, sun, rim);
+    let lastShadow=-Infinity;
+    const desktopShadows=Boolean(global.matchMedia?.('(pointer: fine)').matches)
+      && renderer.capabilities?.maxTextureSize>=8192;
+    let autoShadows=desktopShadows;
     if(renderer.shadowMap&&sun.shadow){
       renderer.shadowMap.type=T.PCFShadowMap;
       sun.target.position.set(0,0,-13);scene.add(sun.target);
@@ -448,12 +508,16 @@
       sun.shadow.camera.updateProjectionMatrix();sun.shadow.mapSize.set(1024,1024);
       sun.shadow.bias=-.00035;sun.shadow.normalBias=.036;sun.shadow.autoUpdate=false;
     }
-    const stationLights=T.PointLight ? [-1,1].map(side=>{
-      const light=new T.PointLight(side<0 ? 0xffcb9b : 0xb9d7ff,0,14,2);
-      scene.add(light);return {light,side};
-    }) : [];
+    const fixtureSlots=[[],[],[],[]];
+    for(const fixture of global.KGClubLighting.fixtures)fixtureSlots[fixture.slot].push(fixture);
+    const stationLights=T.PointLight?fixtureSlots.map((fixtures,i)=>{
+      const side=i%2===0?-1:1;
+      const light=new T.PointLight(side<0?0xffcb9b:0xb9d7ff,0,14,2);
+      light.visible=i<2;scene.add(light);
+      return {light,side,fixtures,roomOnly:i>=2};
+    }):[];
 
-    const city = worldModule.create(scene, {onEvent: emit});
+    const city = worldModule.create(scene, {onEvent: emit,preparedMap:callbacks.preparedMap});
     const parkedBusPosition=new T.Vector3();
     const traffic = global.KGTraffic.create({T,actors,world:worldModule,scene,lanes:LANES});
     for(const light of scene.children)if(light.isLight)light.layers.enable(global.KGTraffic.smokeLayer);
@@ -519,7 +583,7 @@
 
     let pixelRatio = 1, qualityBad = 0, qualityGood = 0, dtCarry = 0, lastFrame = 0, raf = 0;
     let width = 0, height = 0, narrow = 0;
-    let underground = 0;
+    let underground = 0, daylight = 0;
     const reducedMotion=global.matchMedia?.('(prefers-reduced-motion: reduce)');
     const motionOK = () => cfg.motion !== false && !reducedMotion?.matches;
     const pickup = e => pickupTypes.includes(e.type);
@@ -536,18 +600,21 @@
       callbacks.onState?.(next, {...stats});
     }
     function setSettings(next) {
+      if(preparing){deferredSettings=Object.assign(deferredSettings||{},next);return;}
       const previousQuality=cfg.quality;
       Object.assign(cfg,next);
       if(previousQuality!==cfg.quality){
         preparedQuality=undefined;
+        if(cfg.quality==='auto')autoShadows=desktopShadows;
       }
+      city.setSettings?.(cfg);
+      if(graphicsConfigured&&previousQuality===cfg.quality)return;
+      graphicsConfigured=true;
       const autoEconomy = cfg.quality === 'auto';
       film?.setQuality(autoEconomy ? 'low' : cfg.quality);
-      city.setSettings?.(cfg);
       if(renderer.shadowMap&&sun.shadow){
-        // Auto uses the existing contact shadows without an extra shadow-map pass.
-        renderer.shadowMap.enabled=cfg.quality==='high';sun.castShadow=renderer.shadowMap.enabled;
-        sun.shadow.needsUpdate=true;
+        renderer.shadowMap.enabled=cfg.quality==='high'||(autoEconomy&&autoShadows);sun.castShadow=renderer.shadowMap.enabled;
+        lastShadow=-Infinity;sun.shadow.needsUpdate=true;
       }
       const cap = cfg.quality === 'low' ? .95 : cfg.quality === 'high' ? 1.8 : 1.45;
       pixelRatio = Math.min(global.devicePixelRatio || 1, cap);
@@ -555,6 +622,7 @@
       resize();
     }
     function resize() {
+      if(preparing){resizePending=true;return;}
       const w = Math.max(1, canvas.clientWidth || global.innerWidth);
       const h = Math.max(1, canvas.clientHeight || global.innerHeight);
       width = w; height = h;
@@ -568,7 +636,7 @@
       narrow = 1 - clamp((w/h-0.60)/0.70,0,1);
       camera.fov = 56+2*narrow;
       camera.updateProjectionMatrix();
-      if(mode==='paused'||mode==='results'){poseScene(0);drawFrame();}
+      if((mode==='paused'||mode==='results')&&preparedQuality===prepareKey()){poseScene(0);drawFrame();}
     }
     function recycle(index) {
       const e = live[index];
@@ -617,112 +685,153 @@
       runner.visible = true;
       runner.rotation.set(0,0,0);
     }
-    let preparedQuality, preparing;
+    let preparedQuality, preparing, deferredSettings, resizePending=false, graphicsConfigured=false;
+    const prepareKey=()=>[cfg.quality,cfg.skin,cfg.quality==='high'?[width,height,pixelRatio].join('x'):''].join('/');
+    const nextFrame=()=>new Promise(resolve=>setTimeout(resolve,0));
+    function waitFor(promise,limit,message){
+      let timer;
+      return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),limit);})]).finally(()=>clearTimeout(timer));
+    }
     async function prepareRoute(onProgress){
-      // Include image requests queued by constructors and their load callbacks.
-      // LoadingManager's counters also cover requests already in flight.
-      const manager=T.DefaultLoadingManager;
-      await new Promise(resolve=>{
-        const previous=manager.onLoad;
-        manager.onLoad=()=>{manager.onLoad=previous;resolve();previous?.();};
-        manager.itemStart('prepare-route');manager.itemEnd('prepare-route');
+      const batches=[],types=[...new Set([...Object.keys(shapes),'ramp',...pickupTypes])];
+      await city.prepare(async(roots,frac)=>{
+        if(roots.length)batches.push([...roots]);
+        onProgress(.17*frac,'Жители и карта');await nextFrame();
       });
-      const nextFrame=()=>new Promise(resolve=>global.requestAnimationFrame(resolve));
-      const staging=new T.Scene();
-      staging.fog=scene.fog;
-      const lights=scene.children.filter(node=>node.isLight);
-      const probe=camera.clone();
-      // Submit every mesh to WebGL without shading a screenful of distant scenery.
-      probe.position.set(0,10000,0);probe.lookAt(0,10001,-1);probe.updateMatrixWorld();
-      const target=film?.sceneTarget()||null,oldTarget=renderer.getRenderTarget();
-      const viewport=renderer.getViewport(new T.Vector4());
-      const gl=renderer.getContext();
-      const bundle=new T.Group();
-      // Upload all buffers and compile both passes. Keeping the geometry outside
-      // the shadow camera saves rasterizing a full shadow map for each batch.
-      bundle.position.y=20000;
-      staging.add(bundle);
-      async function visit(roots){
-        if(!roots.length)return;
-        const parents=roots.map(root=>root.parent),changed=[];
+      // Static clones share geometry and material, skinned characters own their bone texture.
+      // A 110 m look-ahead plus trailing objects can contain several rows of the same kind.
+      const reserves={coin:50,energy:22,hooves:4,double:4,magnet:4,passenger:12,metro:3,
+        bus:7,ramp:7,vending:5,soundCase:1,clubTable:2,serviceCart:20,wetFloor:20,scissorGate:16,deliveryTrolley:18};
+      for(const [i,type] of types.entries()){
+        const crowd=crowdMember({type}),sample=[];
+        for(const variant of crowd?[0,1,2]:[0]){
+          const key=crowd?type+'-'+variant:type;
+          if(!free.has(key))free.set(key,[]);
+          const stock=free.get(key),active=live.filter(e=>e.key===key).length;
+          while(stock.length+active<(reserves[type]??14))stock.push(modelFor({type,variant}));
+          if(crowd)sample.push(...stock);
+          else if(stock.length)sample.push(stock[0]);
+        }
+        if(sample.length)batches.push(sample);
+        onProgress(.17+.16*(i+1)/types.length,'Предметы и персонажи');
+        if(i%3===0)await nextFrame();
+      }
+      pickRunner();
+      if(pickupLights&&!pickupLights.instanceColor)pickupLights.setColorAt(0,pickupColors.coin);
+      batches.push([runner,...cops,shadows,pickupLights,traffic.root,speedStreaks,comic.sprite, ...live.map(e=>e.mesh)].filter(Boolean));
+      // Newly constructed props, skin variants and material callbacks also schedule image requests.
+      const mgr=T.DefaultLoadingManager,prev=mgr.onLoad;
+      let settle;
+      try{
+        await waitFor(new Promise(resolve=>{
+          settle=()=>{try{prev?.call(mgr);}finally{resolve();}};mgr.onLoad=settle;
+          mgr.itemStart('runner-preload-barrier');mgr.itemEnd('runner-preload-barrier');
+        }),90000,'Не завершилась загрузка текстур.');
+      }finally{if(mgr.onLoad===settle)mgr.onLoad=prev;}
+      onProgress(.34,'Текстуры');
+      const staging=new T.Scene(),bundle=new T.Group(),probe=camera.clone(),gl=renderer.getContext();
+      staging.fog=scene.fog;staging.add(bundle);
+      probe.position.set(0,10000,0);probe.lookAt(0,10001,-1);probe.updateMatrixWorld();bundle.position.y=20000;
+      const target=film?.sceneTarget()||null,oldTarget=renderer.getRenderTarget(),viewport=renderer.getViewport(new T.Vector4());
+      const lights=scene.children.filter(n=>n.isLight);
+      const lightState=stationLights.map(({light})=>light.visible);
+      const shadowEnabled=renderer.shadowMap?.enabled===true;
+      const representatives=new T.Group(),seen=new Set(),textures=new Set();
+      function indexPart(node){
+        if(!node.isMesh&&!node.isSprite&&!node.isPoints&&!node.isLine)return;
+        const materials=Array.isArray(node.material)?node.material:[node.material];
+        for(const mat of materials){
+          if(!mat)continue;
+          for(const asset of Object.values(mat))if(asset?.isTexture)textures.add(asset);
+          if(mat.uniforms)for(const u of Object.values(mat.uniforms))if(u?.value?.isTexture)textures.add(u.value);
+        }
+        const g=node.geometry,attrs=g?.attributes||{};
+        const key=[materials.map(m=>m?.id).join(','),node.type,Boolean(node.isInstancedMesh),Boolean(node.instanceColor),Boolean(node.isSkinnedMesh),Object.keys(attrs).sort().join(','),Object.keys(g?.morphAttributes||{}).join(','),Array.isArray(node.material)].join('/');
+        if(seen.has(key))return;seen.add(key);
+        // compile() only needs the original mesh/material flags, not another recursive rig.
+        const copy=node.clone(false);copy.visible=true;copy.frustumCulled=false;representatives.add(copy);
+      }
+      async function submit(roots){
+        const parents=roots.map(n=>n.parent),changed=[];
         bundle.add(...roots);
         bundle.traverse(node=>{
           if(!node.visible||node.frustumCulled||(node.isLOD&&node.autoUpdate)){
             changed.push([node,node.visible,node.frustumCulled,node.autoUpdate]);
-            node.visible=true;node.frustumCulled=false;
-            if(node.isLOD)node.autoUpdate=false;
+            node.visible=true;node.frustumCulled=false;if(node.isLOD)node.autoUpdate=false;
           }
         });
-        try {
-          if(gl.isContextLost())throw new Error('Потерян контекст WebGL');
-          await renderer.compileAsync(bundle,probe,staging);
+        try{
+          if(gl.isContextLost())throw new Error('Потерян контекст WebGL.');
           if(sun.castShadow)sun.shadow.needsUpdate=true;
           renderer.render(staging,probe);
-        } finally {
-          for(const [node,visible,cull,auto] of changed){
-            node.visible=visible;node.frustumCulled=cull;if(node.isLOD)node.autoUpdate=auto;
-          }
+        }finally{
+          for(const [node,vis,cull,auto] of changed){node.visible=vis;node.frustumCulled=cull;if(node.isLOD)node.autoUpdate=auto;}
           bundle.clear();
           for(let i=0;i<roots.length;i++)if(parents[i])parents[i].add(roots[i]);
         }
-        await nextFrame();
       }
-      try {
-        staging.add(...lights);
-        renderer.setRenderTarget(target);renderer.setViewport(0,0,2,2);
-        await city.prepare(async(roots,fraction)=>{
-          await visit(roots);onProgress(.76*fraction);
-        });
-        const types=[...Object.keys(shapes),'ramp',...pickupTypes];
-        const samples=[];
-        for(const [i,type] of types.entries()){
-          const crowd=crowdMember({type});
-          // Among the rows in view a variant recurs at most three times.
-          // The main, side and paired positions can each request a passenger.
-          // Each rig owns a bone texture even though it shares the mesh buffers.
-          const reserve=type==='passenger'?9:type==='metro'?3:1;
-          for(const variant of crowd?[0,1,2]:[0]){
-            const key=crowd?type+'-'+variant:type;
-            if(!free.has(key))free.set(key,[]);
-            const bucket=free.get(key);
-            while(bucket.length<reserve)bucket.push(modelFor({type,variant}));
-            samples.push(...bucket);
-          }
-          if((i+1)%5===0||i===types.length-1){
-            await visit(samples);
-            samples.length=0;
-            onProgress(.76+.18*(i+1)/types.length);
-          }
+      try{
+        for(const batch of batches)for(const root of batch)root.traverse(indexPart);
+        staging.add(...lights);renderer.setRenderTarget(target);renderer.setViewport(0,0,2,2);
+        const maps=[...textures];
+        for(let i=0;i<maps.length;i++){
+          if(maps[i].image&&!maps[i].isRenderTargetTexture)renderer.initTexture(maps[i]);
+          if(i%24===23){onProgress(.34+.10*(i+1)/maps.length,'Текстуры');await nextFrame();}
         }
-        pickRunner();
-        if(pickupLights&&!pickupLights.instanceColor)pickupLights.setColorAt(0,pickupColors.coin);
-        await visit([runner,...cops,shadows,pickupLights,traffic.root,speedStreaks,comic.sprite].filter(Boolean));
-      } finally {
-        scene.add(...lights);
-        renderer.setRenderTarget(oldTarget);renderer.setViewport(viewport);
+        // Point-light count and the automatic shadow downgrade both change program defines.
+        const modes=cfg.quality==='low'?[[2,false]]:[[2,shadowEnabled],[4,shadowEnabled]];
+        if(cfg.quality==='auto'&&shadowEnabled)modes.push([2,false],[4,false]);
+        for(const [i,[count,cast]] of modes.entries()){
+          stationLights.forEach(({light},index)=>{light.visible=index<count;});
+          sun.castShadow=cast;renderer.shadowMap.enabled=cast;
+          if(gl.isContextLost())throw new Error('Потерян контекст WebGL.');
+          await waitFor(renderer.compileAsync(representatives,probe,staging),90000,'Видеодрайвер не завершил подготовку шейдеров.');
+          onProgress(.44+.19*(i+1)/modes.length,'Шейдеры');await nextFrame();
+        }
+        sun.castShadow=shadowEnabled;renderer.shadowMap.enabled=shadowEnabled;
+        stationLights.forEach(({light},index)=>{light.visible=index<2;});
+        for(const [i,batch] of batches.entries()){
+          await submit(batch);
+          onProgress(.63+.32*(i+1)/batches.length,'Загрузка в видеопамять');await nextFrame();
+        }
+      }finally{
+        stationLights.forEach(({light},i)=>{light.visible=lightState[i];});
+        sun.castShadow=shadowEnabled;renderer.shadowMap.enabled=shadowEnabled;
+        scene.add(...lights);renderer.setRenderTarget(oldTarget);renderer.setViewport(viewport);
+        representatives.clear();
       }
-      // Exercise the postprocessing path too, including its render targets and shaders.
       traffic.primeSmoke(renderer,scene,camera,film);
+      onProgress(.97,'Последний проход');
       if(gl.fenceSync){
         const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
-        if(!fence)throw new Error('Не удалось подготовить WebGL');
+        if(!fence)throw new Error('Потерян контекст WebGL.');
         gl.flush();
         try{
+          const end=performance.now()+90000;
           let state;
-          while((state=gl.clientWaitSync(fence,0,0))===gl.TIMEOUT_EXPIRED)await nextFrame();
-          if(state===gl.WAIT_FAILED)throw new Error('Не удалось завершить подготовку WebGL');
+          while((state=gl.clientWaitSync(fence,0,0))===gl.TIMEOUT_EXPIRED){
+            if(gl.isContextLost()||performance.now()>end)throw new Error('Видеодрайвер не ответил при загрузке.');
+            await new Promise(resolve=>setTimeout(resolve,16));
+          }
+          if(state===gl.WAIT_FAILED)throw new Error('Не удалось завершить подготовку видеопамяти.');
         }finally{gl.deleteSync(fence);}
       }
-      onProgress(1);
+      onProgress(1,'Готово');
     }
-    function prepare(onProgress=()=>{}){
-      const quality=cfg.quality+(sun.castShadow?'-shadows':'');
-      if(preparedQuality===quality)return Promise.resolve();
-      if(!preparing){
-        preparing=prepareRoute(onProgress).then(()=>{preparedQuality=quality;})
-          .finally(()=>{preparing=null;});
+    canvas.addEventListener('webglcontextrestored',()=>{preparedQuality=undefined;});
+    async function prepare(onProgress=()=>{}){
+      while(preparedQuality!==prepareKey()){
+        if(!preparing){
+          const key=prepareKey();
+          preparing=prepareRoute(onProgress).then(()=>{preparedQuality=key;}).finally(()=>{
+            preparing=null;
+            const options=deferredSettings,resizeNeeded=resizePending;
+            deferredSettings=null;resizePending=false;
+            if(options)setSettings(options);else if(resizeNeeded)resize();
+          });
+        }
+        await preparing;
       }
-      return preparing;
     }
     function start(seed) {
       while (live.length) recycle(live.length-1);
@@ -768,15 +877,25 @@
       speedStreaks.visible=false;
       drawFrame();
     }
+    let resumeToken=0;
     function resume() {
-      if (mode !== 'paused') return;
+      if(mode!=='paused')return;
+      if(preparedQuality!==prepareKey()){
+        const token=++resumeToken;
+        return prepare(callbacks.onPrepare).then(()=>{
+          if(mode==='paused'&&token===resumeToken)resume();
+        }).catch(error=>{if(mode==='paused'&&token===resumeToken)callbacks.onPrepareError?.(error);});
+      }
       rememberPose();
       change('running');
       schedule(true);
     }
     function menu() {
-      stopFrames();
+      resumeToken++;stopFrames();
       change('menu');
+    }
+    function daylightAt(at){
+      return zoneAt(at).id!=='metro'&&worldModule.clubInterior(at)<.03;
     }
     function jump() {
       slide = 0;
@@ -786,7 +905,7 @@
       grounded = false;
       deckSupport = null;
       actionBuffer = 0;
-      comic.start('jump',clock);
+      comic.start('jump',clock,1,daylightAt(position));
       emit('jump');
     }
     function action(name) {
@@ -795,7 +914,7 @@
         const next = clamp(lane + (name === 'left' ? -1 : 1),0,2);
         if (next === lane) return false;
         lane = next;
-        comic.start('lane',clock,name==='left'?-1:1);
+        comic.start('lane',clock,name==='left'?-1:1,daylightAt(position));
         emit('lane',{lane});
       } else if (name === 'jump') {
         if (grounded) jump(); else actionBuffer = 0.13;
@@ -971,7 +1090,10 @@
         // door-local coordinates so its visible corner matches the hitbox.
         const hitX=e.yaw?Math.abs((px-x)*Math.cos(e.yaw)+dz*Math.sin(e.yaw)):dx;
         const hitZ=e.yaw?Math.abs((px-x)*Math.sin(e.yaw)-dz*Math.cos(e.yaw)):Math.abs(dz);
-        if (!e.topContact && hitX < shape[0]+0.22 && hitZ<shape[1]+0.16 && (e.type==='car'?hitsCar:blocked(e.type,feet,slide > 0))) {
+        const touching=e.type==='clubTable'
+          ?(dx/(shape[0]+.22))**2+(dz/(shape[1]+.16))**2<1
+          :hitX < shape[0]+0.22 && hitZ<shape[1]+0.16;
+        if (!e.topContact && touching && (e.type==='car'?hitsCar:blocked(e.type,feet,slide > 0))) {
           const onRoof=e.ramped && dx<=1.05 && feet>=busDeck.roofHeight(dz,dx)-.15;
           if(e.type==='car')contactCar(e,false);
           else if(!onRoof)collide(e);
@@ -1048,9 +1170,15 @@
     function poseAt(dt,alpha,position,px,py,clock,gait) {
       const arrested = mode === 'arrest' || mode === 'results';
       const road = ground(position,px);
-      const origin=roadLine(position),slope=roadSlope(position);
-      const drift=s=>roadLine(s)-origin-(s-position)*slope;
-      callbacks.onListen?.(origin+px,py+(slide>0?.83:1.60),position,slope);
+      const origin=roadLine(position);
+      const drift=s=>roadLine(s)-origin;
+      const room=worldModule.clubInterior(position);
+      const stationDark=worldModule.underground?.(position)??0;
+      const targetDark=Math.max(stationDark,.84*room);
+      underground = approach(underground,targetDark,3.5,dt);
+      daylight=(1-room)*(1-stationDark)*(1-underground);
+      renderer.toneMappingExposure=1+.16*daylight;
+      callbacks.onListen?.(origin+px,py+(slide>0?.83:1.60),position,0,room);
       city.update(position,dt,clock);
       traffic.pose(position,clock,alpha);
       let soundingBus=null, busPosition=null;
@@ -1076,16 +1204,17 @@
           const age=diving?Math.max(0,clock-e.diveAt):0;
           const diveTime=clamp((age-METRO_AIM)/(METRO_LAND-METRO_AIM),0,1);
           const turn=npc.action==='walk'&&e.behavior==='cross'?npc.direction:0;
-          const facing=e.type==='metro'?npc.direction*Math.PI*.5*smooth(clamp(age/.23,0,1)):Math.PI;
-          m.rotation.y=facing-Math.atan(roadSlope(npc.s)-slope)+turn;
+          const facing=e.type==='metro'?npc.direction*Math.PI*.5*smooth(clamp(age/.23,0,1)):(e.facing??Math.PI);
+          m.rotation.y=facing-Math.atan(roadSlope(npc.s))+turn;
           const gait=e.brisk&&npc.action==='walk'?1.45:1;
           const clipTime=.76+.99*diveTime+.95*clamp((age-METRO_LAND)/(METRO_DIVE_TIME-METRO_LAND),0,1);
-          if(m.visible)actors.pose(m,clock*gait+e.variant,npc.action,npc.action==='catch'?clipTime:npc.direction);
+          const poseClock=e.behavior==='atTable'&&!motionOK()?0:clock;
+          if(m.visible)actors.pose(m,poseClock*gait+e.variant,npc.action,npc.action==='catch'?clipTime:npc.direction);
           putShadow(m.position.x,m.position.y,m.position.z,0.87,0.67);
         } else {
           const x = e.x ?? LANES[e.lane], base = ground(e.s,x);
           // Both ends of the bus platform share one tangent at their joint.
-          const anchor=e.joint??e.s,grade=roadSlope(anchor)-slope;
+          const anchor=e.joint??e.s,grade=roadSlope(anchor);
           m.position.set(x+drift(anchor)+(e.s-anchor)*grade,base,position-e.s);
           if (e.type==='bus' && (!busPosition || Math.abs(m.position.z)<Math.abs(busPosition.z))) {
             soundingBus=e;
@@ -1163,7 +1292,7 @@
       }
       const lean = clamp((LANES[lane]-px)*0.11,-0.23,0.23);
       runner.rotation.z = approach(runner.rotation.z,arrested || runAction === 'slide' ? 0 : lean,12,dt);
-      runner.rotation.y = approach(runner.rotation.y,arrested ? 0 : -lean*0.76,13,dt);
+      runner.rotation.y = approach(runner.rotation.y,arrested ? 0 : -Math.atan(roadSlope(position))-lean*0.76,13,dt);
       runner.userData.setHooves?.(stats.buffs.hooves>0);
       // Hold the drawing for two frames of a 24 fps animation. The runner's
       // trajectory, camera and hit detection continue at their normal rates.
@@ -1174,7 +1303,7 @@
         poseAmount=arrested?clamp(caughtTime/.85,0,1):!grounded?vy/launchSpeed:slide>0?1-slide/.85:1;
       }
       actors.pose(runner,poseTime,runAction,poseAmount);
-      comic.pose(clock,px,py,motionOK());
+      comic.pose(clock,px,py,motionOK(),daylightAt(position));
       if(arrested&&trafficFall){
         const tumble=smooth(clamp(caughtTime/.68,0,1));
         runner.rotation.z=fallSide*1.28*tumble;
@@ -1189,11 +1318,17 @@
       const pace=clamp((stats.speed-START_SPEED)/(MAX_SPEED-START_SPEED),0,1);
       const speedFX=dynamicCamera && mode==='running';
       runner.userData.updateSpeedTrail?.(dt,pace,speedFX&&runAction==='run',!speedFX,position);
-      const streakStrength=smooth(clamp((pace-.34)/.60,0,1));
-      speedStreaks.visible=speedFX&&runAction==='run'&&streakStrength>.004;
+      const steer=clamp((LANES[lane]-px)/1.8,-1,1);
+      const gesture=Math.max(Math.abs(steer),slide>0?.55:0,grounded?0:Math.min(1,Math.abs(vy)/launchSpeed));
+      const exteriorStrength=(.70+.18*pace+.12*gesture)*smooth(clamp(clock/.32,0,1));
+      const interiorStrength=runAction==='run'?smooth(clamp((pace-.34)/.60,0,1)):0;
+      const streakStrength=mix(interiorStrength,exteriorStrength,daylight);
+      speedStreaks.visible=speedFX&&stats.speed>.1&&streakStrength>.004;
       if(speedStreaks.visible){
         const uniforms=speedStreaks.material.uniforms;
-        uniforms.elapsed.value=clock;uniforms.strength.value=streakStrength;uniforms.aspect.value=camera.aspect;
+        uniforms.elapsed.value=Math.floor(clock*24)/24;uniforms.strength.value=streakStrength;
+        uniforms.daylight.value=daylight;uniforms.aspect.value=camera.aspect;uniforms.steer.value=steer;
+        uniforms.horizon.value=Math.tan(mix(.173,.276,narrow))/Math.tan(camera.fov*Math.PI/360);
       }
       const speedAngle=smooth(pace)*mix(5.4,3.8,narrow)*mix(.8,1,openAir);
       speedFov=dynamicCamera?approach(speedFov,arrested?0:speedAngle,2.4,dt):0;
@@ -1201,14 +1336,13 @@
       if(Math.abs(camera.fov-fov)>.01){camera.fov=fov;camera.updateProjectionMatrix();}
       const cameraZ = mix(5.15,3.73+.58*openAir,narrow);
       const sideFollow = mix(0.34,0.96,narrow);
-      const chaseGap=cameraZ+3;
+      const opening=clamp(1-runDistance(position)/55,0,1);
+      const chaseGap=mix(3.98,3.02,narrow)-.38*opening;
       const targetDepth=arrested?.57:mix(chaseGap,mix(1.77,1.48,narrow),heat);
       chaseDepth = approach(chaseDepth,targetDepth,arrested ? 4.0 : 2.7,dt);
       for (let i=0;i<2;i++) {
         const c = cops[i], side = i===0 ? -1 : 1;
         const z = chaseDepth + i*mix(0.21,0.13,narrow);
-        c.visible=arrested || (heat>.08 && z<cameraZ-.45);
-        if(!c.visible)continue;
         // At head height the edge of a portrait frame is very close to the camera axis.
         // Keep the patrol wide while the runner is clear and close in after contact.
         const viewEdge=(cameraZ-z+.22)*Math.tan(camera.fov*Math.PI/360)*camera.aspect;
@@ -1229,10 +1363,7 @@
       const stair=zoneAt(position).id==='metro' || zoneAt(position+6).id==='metro' ? 1 : 0;
       const jumpLift=Math.max(0,py-road)*(grounded ? .70 : .29);
       const rearFloor=cameraGround(position-cameraZ,px);
-      // Follow the rising path rather than staying at the bottom of the stairs.
-      const rise=clamp((cameraGround(position+6,px)-rearFloor)/(cameraZ+6),0,.55);
-      const uphill=smooth(clamp(rise/.30,0,1));
-      const originY=mix(cameraGround(position,px),rearFloor,stair*.88*(1-uphill))+jumpLift;
+      const originY=mix(cameraGround(position,px),rearFloor,stair*.88)+jumpLift;
       const shake = dynamicCamera ? cameraHit*0.055 : 0;
       // Remember the actual descent; ground-following steps and uphill ramps
       // do not produce an impact. An immediately buffered second jump counts.
@@ -1256,30 +1387,46 @@
         cameraBase + mix(2.88,2.48,narrow) + Math.cos(clock*47)*shake-compression,
         cameraZ + arrestMove*0.55);
       // Preserve the forward road axis through lane changes, turns and the metro portal.
-      camera.rotation.set(-mix(.173,.276,narrow)+Math.atan(rise)*.90,0,0);
-      const targetDark = worldModule.underground?.(position) ?? (stats.zoneId==='metro'?clamp((-road-1)/2.5,0,1):0);
-      underground = approach(underground,targetDark,3.5,dt);
+      camera.rotation.set(-mix(.173,.276,narrow),0,0);
       if(scene.fog?.color){
         const haze=traffic.smoke*mix(1,.36,underground);
-        scene.fog.color.copy(sunsetFog).lerp(tunnelFog,underground).lerp(vaporHaze,.51*haze);
-        scene.fog.near=mix(51,23,underground)-11*haze;
+        scene.fog.color.copy(sunsetFog).lerp(tunnelFog,underground).lerp(roomFog,room).lerp(dayFog,daylight).lerp(vaporHaze,.51*haze);
+        scene.fog.near=mix(40,23,underground)-11*haze;
         scene.fog.far=mix(127,90,underground)-35*haze;
       }
-      if(scene.background?.isColor)scene.background.copy(sunsetSky).lerp(tunnelSky,underground);
-      hemi.color?.copy(skyLight).lerp(hallLight,underground);
-      hemi.groundColor?.copy(bounce).lerp(hallBounce,underground);
-      sun.position.set(-18,mix(28,24,underground),mix(-32,-8,underground));
-      sun.color?.copy(streetSun).lerp(hallSun,underground);
-      rim.color?.copy(streetRim).lerp(hallRim,underground);
-      sun.intensity=mix(2.05,.39,underground);
-      rim.intensity=.52;
-      hemi.intensity=mix(1.70,.60,underground);
+      if(scene.background?.isColor)scene.background.copy(sunsetSky).lerp(tunnelSky,underground).lerp(daySky,daylight);
+      hemi.color?.copy(skyLight).lerp(hallLight,underground).lerp(roomSky,room).lerp(dayFill,daylight);
+      hemi.groundColor?.copy(bounce).lerp(hallBounce,underground).lerp(roomBounce,room).lerp(dayBounce,daylight);
+      sun.position.set(-18,mix(12,24,underground)+16*daylight,mix(-32,-8,underground)+13*daylight);
+      sun.color?.copy(streetSun).lerp(hallSun,underground).lerp(daySun,daylight);
+      rim.color?.copy(streetRim).lerp(hallRim,underground).lerp(dayRim,daylight);
+      sun.intensity=mix(1.48,.39,underground)*(1-.70*room)+.64*daylight;
+      rim.intensity=mix(.82,.52,underground)*(1-.46*room)+.16*daylight;
+      hemi.intensity=mix(1.16,.60,underground)-.04*room+.49*daylight;
       if(sun.castShadow&&sun.shadow){
-        sun.shadow.intensity=.64*(1-underground);
-        // The route recentres every frame, so cached shadows would trail the scenery.
-        sun.shadow.needsUpdate=sun.shadow.intensity>.015;
+        sun.shadow.intensity=(.64-.10*daylight)*(1-underground);
+        if(sun.shadow.intensity>.015&&(clock<lastShadow||clock-lastShadow>=(cfg.quality==='auto'?1/15:1/25))){
+          sun.shadow.needsUpdate=true;lastShadow=clock;
+        }
       }
-      for(const {light,side} of stationLights){
+      const lapBase=Math.floor(position/worldModule.period)*worldModule.period;
+      const course=position-lapBase;
+      for(const {light,side,fixtures,roomOnly} of stationLights){
+        if(course>62&&course<164){
+          const focus=course+3;
+          const fixture=fixtures.reduce((best,next)=>Math.abs(next.at-focus)<Math.abs(best.at-focus)?next:best);
+          const fixtureAt=lapBase+fixture.at;
+          light.visible=!roomOnly||cfg.quality!=='low';
+          light.position.set(fixture.x+drift(fixtureAt),fixture.y,position-fixtureAt);
+          light.color.setHex(fixture.color);
+          light.distance=fixture.range;
+          light.intensity=fixture.power*(1-smooth(clamp((Math.abs(focus-fixture.at)-9)/8,0,1)));
+          continue;
+        }
+        light.visible=!roomOnly;
+        if(roomOnly)continue;
+        light.distance=14;
+        light.color.setHex(side<0?0xffcb9b:0xb9d7ff);
         // Alternate two fixtures. Each reaches zero before its slot is reused.
         const offset=side<0?0:12,origin=Math.round((position-offset)/24)*24+offset;
         const rel=position-origin,attenuation=1-smooth(clamp((Math.abs(rel)-6)/6,0,1));
@@ -1312,6 +1459,11 @@
       qualityBad = elapsed > 0.025 ? qualityBad+elapsed : Math.max(0,qualityBad-elapsed*0.4);
       qualityGood = elapsed < 0.019 ? qualityGood+elapsed : 0;
       const cap = Math.min(1.45, global.devicePixelRatio || 1, Math.sqrt(2100000 / (width * height)));
+      if(qualityBad>1.3 && autoShadows && pixelRatio<=.83 && renderer.shadowMap){
+        autoShadows=false;renderer.shadowMap.enabled=false;sun.castShadow=false;
+        qualityBad=qualityGood=0;
+        return;
+      }
       if (qualityBad>1.3 && pixelRatio>0.61) {
         pixelRatio = Math.min(pixelRatio, Math.max(0.6,pixelRatio-0.18));
         renderer.setPixelRatio(pixelRatio);
@@ -1323,7 +1475,7 @@
       }
     }
     function drawFrame(){
-      if(film)film.draw(scene,camera,underground,clock,motionOK(),traffic.drawForeground);
+      if(film)film.draw(scene,camera,underground,clock,motionOK(),traffic.drawForeground,daylight);
       else {renderer.render(scene,camera);traffic.drawForeground(renderer,scene,camera);}
     }
     function frame(stamp) {

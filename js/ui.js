@@ -4,9 +4,9 @@
   const audio = window.KGAudio;
   const fmt = new Intl.NumberFormat('ru-RU');
   const scripts = ['assets/vendor/three.min.js','assets/art/facade-data.js','assets/art/street-data.js',
-    'assets/art/metro-data.js','assets/art/metro-poster-atlas.js','assets/art/entrance-data.js','assets/art/square-data.js','assets/art/station-data.js','assets/art/heritage-stone-data.js','assets/art/road-block-data.js','assets/art/street-surfaces.js','assets/art/city-masonry.js','assets/art/venues-data.js','assets/art/landscape-data.js',
+    'assets/art/metro-data.js','assets/art/metro-poster-atlas.js','assets/art/entrance-data.js','assets/art/square-data.js','assets/art/station-data.js','assets/art/heritage-stone-data.js','assets/art/road-block-data.js','assets/art/street-obstacle-data.js','assets/art/street-surfaces.js','assets/art/city-masonry.js','assets/art/venues-data.js','assets/art/club-room-data.js','assets/art/landscape-data.js',
     'assets/actors/police-data.js','assets/actors/bus-data.js','assets/actors/pickup-data.js','assets/audio/dinastiya-data.js','assets/audio/short-cues.js','assets/audio/chase-loop.js',
-    'assets/actors/shopper-data.js','assets/actors/metro-catcher-data.js','js/sedan.js','js/actors.js','js/metro-catcher.js','js/shopper.js','assets/actors/runner-data.js','assets/actors/slider-data.js','js/runner.js?v=late-world','js/street-life.js','js/venues.js','js/office.js','js/entrance.js','js/station-square.js','assets/art/wayout-banner.js','assets/art/ticket-office-data.js','assets/art/market-shelves.js','js/market.js','js/world.js?v=daylight','js/film.js','js/traffic.js','js/run.js?v=shadow-sync'];
+    'assets/actors/shopper-data.js','assets/actors/metro-catcher-data.js','js/sedan.js','js/actors.js','js/metro-catcher.js','js/shopper.js','assets/actors/runner-data.js','assets/actors/slider-data.js','js/runner.js','js/street-life.js','js/venues.js','js/office.js','js/entrance.js','js/station-square.js','assets/art/wayout-banner.js','assets/art/ticket-office-data.js','assets/art/market-shelves.js','js/market.js','js/world.js','js/film.js','js/traffic.js','js/run.js'];
   const defaults = {sound:true,volume:.65,quality:'auto',skin:1,density:.58,npcs:.65,events:.60};
   function read(key,fallback) {
     try { return JSON.parse(localStorage.getItem('kgrun.'+key)) ?? fallback; }
@@ -60,29 +60,42 @@
     mute.title=settings.sound?'Выключить звук':'Включить звук';
     setText('best',fmt.format(best()));
   }
-  function loadScripts() {
-    if(loading) return loading;
-    loading = Promise.all(scripts.map(src=>new Promise((resolve,reject)=>{
-      const sc=document.createElement('script');
-      sc.async=false; sc.onload=resolve; sc.onerror=()=>reject(new Error('Файл игры не открылся — '+src));
-      sc.src=src; document.head.appendChild(sc);
-    })));
-    return loading;
+  const scriptCache=new Map();
+  function loadScripts(progress) {
+    let count=0;
+    function script(src){
+      if(!scriptCache.has(src)){
+        const sc=document.createElement('script');
+        const task=deadline(new Promise((resolve,reject)=>{
+          sc.async=false;sc.onload=resolve;sc.onerror=()=>reject(new Error('Файл игры не открылся — '+src+'.'));
+          sc.src=src;document.head.appendChild(sc);
+        }),90000,'Файл игры не ответил — '+src+'.').catch(error=>{scriptCache.delete(src);sc.remove();throw error;});
+        scriptCache.set(src,task);
+      }
+      return scriptCache.get(src).then(()=>progress(++count/scripts.length));
+    }
+    // Code can read embedded assets as soon as its script evaluates.
+    const data=scripts.filter(src=>!src.startsWith('js/'));
+    return Promise.all(data.map(script)).then(async()=>{
+      // If a script fails, downstream modules must not execute against missing globals.
+      for(const src of scripts)if(src.startsWith('js/'))await script(src);
+    });
   }
   // Keep the decoded interface art available across runs, including HUD states
   // that are initially hidden (boosts, underground, pause and results).
   let interfaceReady;
   const runArt=['bar','buff','can','coin','hooves-icon','hooves-word','loot','multi',
-    'pause','pause-mark','score','zone'];
+    'pause','pause-mark','score','zone','zone-gates'];
   function prepareInterface() {
     if(!interfaceReady){
-      const art=runArt.map(async name=>{
+      const files=[...runArt.map(name=>'hud-'+name+'.webp'),'sticker-smile.webp','sticker-tape.webp','sticker-stop.webp','wordmark.png'];
+      const art=files.map(async file=>{
         const image=new Image();
-        image.src='assets/art/hud-'+name+'.webp';
-        await image.decode();
+        image.src='assets/art/'+file;
+        await deadline(image.decode(),45000,'Не открылась картинка интерфейса — '+file+'.');
         return image;
       });
-      interfaceReady=Promise.all([...art,document.fonts.load('16px "Run Marker"')])
+      interfaceReady=Promise.all([...art,deadline(document.fonts?.load('16px "Run Marker"')||Promise.resolve(),45000,'Не загрузился шрифт интерфейса.')])
         .catch(error=>{interfaceReady=null;throw error;});
     }
     return interfaceReady;
@@ -191,6 +204,7 @@
         else if(type==='range') settings[key]=control.valueAsNumber/100;
         else settings[key]=control.value;
         readout(); audio.unlock(); syncOptions(); save('settings',settings);
+        if(key==='quality'||key==='skin')prepareInMenu();
       });
       readout(); body.append(row);
     }
@@ -234,7 +248,7 @@
   function progress(stats) {
     if(!stats) return;
     const points=Math.floor(stats.score);
-    el('hud').classList.toggle('needs-room',points>=10000 || stats.multiplier>=10);
+    el('hud').classList.toggle('needs-room',stats.zone.length>15 || points>=10000 || stats.multiplier>=10);
     if(setText('score',fmt.format(points))){
       const length=String(points).length;
       el('score').dataset.digits=length>6?'long':length>4?'medium':'short';
@@ -255,10 +269,13 @@
         chip.fill.style.transform='scaleX('+chip.time.position+')';
       }
     }
+    const zoneLabel=stats.zone==='Китайгородская стена'?'Китай\u00adгородская стена':stats.zone;
+    const zoneChanged=setText('zone',zoneLabel);
+    if(zoneChanged) el('zone').classList.toggle('zone-gates',stats.zone==='Турникетный зал');
     const metres=Math.floor(stats.distance), hundredMetres=Math.floor(metres/100);
     setText('distance',fmt.format(metres)+' м');
-    if(mode==='running' && hundredMetres>lastHundredMetres)
-      popHud(el('distance').parentElement,1.09);
+    if(mode==='running' && (zoneChanged || hundredMetres>lastHundredMetres))
+      popHud(el('zone').parentElement,zoneChanged?1.13:1.09);
     lastHundredMetres=hundredMetres;
     el('tip').hidden=mode!=='running'||!hintThisRun||stats.distance>48;
   }
@@ -303,40 +320,70 @@
     }
     if(name==='smoke') toast('Машины в дыму!',1400);
   }
+  let preparingGame,starting=false;
+  const yieldFrame=()=>new Promise(resolve=>setTimeout(resolve,0));
+  function deadline(promise,limit,message){
+    let timer;
+    return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),limit);})]).finally(()=>clearTimeout(timer));
+  }
+  function loadingStage(label,fraction){
+    const text=label+' · '+Math.round(Math.min(1,fraction)*100)+'%';
+    setText('play-label',text);
+    if(mode==='paused'||mode==='results'){
+      const current=el('panel-body').querySelector('.primary');
+      if(current){current.textContent=text;current.setAttribute('aria-busy','true');}
+    }
+  }
+  function showLoadError(error){
+    console.error(error);
+    setText('error','Не удалось подготовить забег. '+(error.message||'Проверьте поддержку WebGL.')+' Нажмите «Начать забег», чтобы повторить.');
+    el('error').hidden=false;
+  }
+  async function buildGame(){
+    if(!engine){
+      let scriptsDone=0,artDone=0;
+      const updateLabel=()=>loadingStage('Файлы игры',.16*(scriptsDone+artDone));
+      await Promise.all([loadScripts(n=>{scriptsDone=n*.80;updateLabel();}),prepareInterface().then(()=>{artDone=.20;updateLabel();})]);
+      const assets=[['Полиция',window.KGActors.ready],['Персонаж',window.KGActors.runnerReady],['Прохожие',window.KGActors.shopperReady],['Метро',window.KGActors.metroReady],['Автобус',window.KGActors.busReady],['Автомобиль',window.KGSedan.ready],['Панорама',window.KGWorld.prepareSky()],['Звук',audio.prepareCues()]];
+      let decoded=0;
+      await Promise.all(assets.map(([name,task])=>deadline(Promise.resolve(task),90000,'Не завершилась загрузка: '+name+'.').then(()=>loadingStage('Модели и звук',.16+.14*++decoded/assets.length))));
+      await yieldFrame();
+      const preparedMap=await window.KGWorld.prepareMap(n=>loadingStage('Сборка карты',.30+.24*n),yieldFrame);
+      await yieldFrame();
+      engine=window.KGRun.create(el('game'),{preparedMap,onState:changeState,onStats:progress,onEvent:gameEvent,onBusSound:audio.busSound,onListen:audio.listenAt,
+        onPrepare:(n,label)=>loadingStage(label,n),onPrepareError:error=>{engine.menu();showLoadError(error);}},settings);
+      window.kg=engine;
+    }
+    await engine.prepare((fraction,label)=>loadingStage(label||'Графика',.54+.46*fraction));
+  }
+  function prepareGame(){
+    if(!preparingGame){
+      el('error').hidden=true;
+      preparingGame=buildGame().then(()=>{if(!starting)setText('play-label','Начать забег');})
+        .finally(()=>{preparingGame=null;});
+    }
+    return preparingGame;
+  }
+  function prepareInMenu(){
+    if(mode!=='menu'||starting)return;
+    prepareGame().catch(error=>{if(!starting){showLoadError(error);setText('play-label','Начать забег');}});
+  }
   async function start() {
-    if(el('play').disabled) return;
-    let loadingStage='файлы и интерфейс';
+    if(starting)return;
+    starting=true;
     el('play').disabled=true;el('settings').disabled=true;el('records').disabled=true;
-    setText('play-label','Загрузка моделей…');el('error').hidden=true;
     audio.unlock();
     try {
-      await Promise.all([loadScripts(),prepareInterface()]);
-      loadingStage='модели и аудио';
-      await Promise.all([window.KGActors.ready,window.KGActors.runnerReady,window.KGActors.shopperReady,window.KGActors.metroReady,window.KGActors.busReady,window.KGSedan.ready,window.KGWorld.prepareSky(),audio.prepareCues()]);
-      if(!engine) {
-        loadingStage='создание 3D';
-        setText('play-label','Подготовка карты…');
-        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-        engine=window.KGRun.create(el('game'),{onState:changeState,onStats:progress,onEvent:gameEvent,onBusSound:audio.busSound,onListen:audio.listenAt},settings);
-        window.kg=engine;
-      }
-      loadingStage='подготовка карты';
-      await engine.prepare(fraction=>{
-        loadingStage='подготовка карты · '+Math.floor(fraction*100)+'%';
-        setText('play-label','Карта · '+Math.floor(fraction*100)+'%');
-      });
-      loadingStage='начало забега';
+      await prepareGame();
+      await deadline(Promise.resolve(audio.prepareCues()),90000,'Не завершилась подготовка звука.');
       audio.mode('menu');
       previousBest=best();lastSaved=false;hintThisRun=!hintSeen;
-      el('toast').hidden=true; engine.start(); hintSeen=true; save('hintSeen',true);
+      el('toast').hidden=true;engine.start();hintSeen=true;save('hintSeen',true);
     } catch (error) {
-      console.error(error);
-      if(engine && mode!=='menu') engine.menu();
-      const detail=error?.message || String(error);
-      setText('error','Не удалось запустить игру. Этап: '+loadingStage+'. '+detail);
-      el('error').hidden=false;
+      if(engine && mode!=='menu')engine.menu();
+      showLoadError(error);
     } finally {
-      el('play').disabled=false;el('settings').disabled=false;el('records').disabled=false;
+      starting=false;el('play').disabled=false;el('settings').disabled=false;el('records').disabled=false;
       setText('play-label','Начать забег');
     }
   }
@@ -360,4 +407,5 @@
     if(e.key==='Enter' && !panel && mode==='menu' && !['BUTTON','INPUT','SELECT'].includes(document.activeElement.tagName)) start();
   });
   syncOptions();
+  setTimeout(prepareInMenu,0);
 })();

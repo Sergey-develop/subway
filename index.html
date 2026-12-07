@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="poster.css">
   <link rel="stylesheet" href="hud-font.css">
-  <link rel="stylesheet" href="run-hud.css?v=distance-next-to-pause">
+  <link rel="stylesheet" href="run-hud.css">
   <link rel="stylesheet" href="run-dialogs.css">
   <link rel="stylesheet" href="poster-pages.css">
   <link rel="stylesheet" href="panel-controls.css">
@@ -55,7 +55,7 @@
       <div class="hud-top">
         <div class="hud-left">
           <button id="pause" type="button" aria-label="Пауза"><img src="assets/art/hud-pause-mark.webp" alt=""></button>
-          <div class="street"><span id="distance"></span></div>
+          <div class="street"><span id="zone"></span><small id="distance"></small></div>
         </div>
         <div class="hud-right">
           <div class="score"><small id="multi" title="Множитель очков">×1</small><strong id="score" title="Очки за забег">0</strong></div>
@@ -103,8 +103,8 @@
       </section>
     </div>
   </main>
-  <script src="js/audio.js?v=iphone-playback-2"></script>
+  <script src="js/audio.js"></script>
   <script src="js/comic-ink.js"></script>
-  <script src="js/ui.js?v=shadow-sync"></script>
+  <script src="js/ui.js"></script>
 </body>
 </html>

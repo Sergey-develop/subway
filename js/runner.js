@@ -242,6 +242,7 @@
     }
     // Sample the outsole in route coordinates. Once emitted, an impression
     // belongs to the street, even when the runner jumps or changes lanes.
+
     const echoPlane=new T.PlaneGeometry(.17,.30);
     const soleBasis=new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),Math.PI/2);
     const heel=new T.Vector3(),rotation=new T.Quaternion();
@@ -278,13 +279,12 @@
     });
     let lastTime=-Infinity,lastDistance=-Infinity,active=false;
     return (time,amount,motion,distance)=>{
-      // Models can load before world.js; resolve the route when rendering instead.
-      const world=window.KGWorld;
       brightness.value=outsoleMat.opacity=amount;
       const enabled=amount>.001;
       const dt=time-lastTime,travel=distance-lastDistance;
       const reset=!active || !enabled || dt<0 || dt>.26 || travel<-.01 || travel>6;
-      const origin=world.roadLine(distance),slope=world.roadSlope(distance);
+      const world=window.KGWorld;
+      const origin=world.roadLine(distance);
       const spacing=.50+.010*Math.min(30,dt>0 && !reset?travel/dt:10);
       for(let i=0;i<2;i++){
         const e=echoes[i];
@@ -301,7 +301,7 @@
         const shaftPoints=e.positions;
         shaftPoints.setXYZ(0,heel.x-.11,heel.y+.016,heel.z);
         shaftPoints.setXYZ(1,heel.x+.11,heel.y+.016,heel.z);
-        heel.x+=origin-heel.z*slope;heel.z=distance-heel.z;
+        heel.x+=origin;heel.z=distance-heel.z;
         while(travel>0 && !reset && e.next<=distance){
           const f=T.MathUtils.clamp((e.next-lastDistance)/travel,0,1);
           const slot=e.slots[e.cursor],shoeMark=slot.mesh;
@@ -326,7 +326,7 @@
           mark.visible=age<1;
           if(!mark.visible)continue;
           const z=distance-slot.anchor.z;
-          mark.position.set(slot.anchor.x-origin+z*slope,slot.anchor.y,z);
+          mark.position.set(slot.anchor.x-origin,slot.anchor.y,z);
           mark.material.opacity=amount*.82*(1.-T.MathUtils.smoothstep(age,0,1));
           mark.scale.setScalar(1.-.15*age);
           visible++;

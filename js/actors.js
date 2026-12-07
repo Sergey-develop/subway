@@ -1166,26 +1166,227 @@
       for(const foot of [-.049,.049])cylinder(n,'#635c51',x+foot,.754,0,.015,.007,.015,0,0,ironwork);
     }
   }
+  let streetObstacleMaterials;
+  function obstacleSurfaces(){
+    if(streetObstacleMaterials)return streetObstacleMaterials;
+    const images=window.KGStreetObstacleArt,loader=new T.TextureLoader();
+    const surface=loader.load(images.surfaces),leaves=loader.load(images.plants);
+    for(const tex of [surface,leaves]){tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;}
+    const base={map:surface,vertexColors:true,side:T.DoubleSide};
+    streetObstacleMaterials={
+      matte:new T.MeshStandardMaterial({...base,roughness:.89}),
+      steel:new T.MeshStandardMaterial({...base,roughness:.61,metalness:.37}),
+      plants:new T.MeshStandardMaterial({map:leaves,vertexColors:true,alphaTest:.47,
+        roughness:.84,side:T.DoubleSide})
+    };
+    return streetObstacleMaterials;
+  }
+  // Faces from the whole object share buffers. The atlas rectangles use top-left image coordinates.
+  const streetRects={steel:[4,4,504,504],earth:[516,4,504,504],label:[4,826,504,184],
+    reflector:[526,834,145,144],white:[992,990,24,24]};
+  for(let i=0;i<4;i++)streetRects['board'+i]=[4,521+72*i,1016,64];
+  const leafRects=[[5,5,243,103],[261,5,243,103],[5,125,243,125],[261,125,243,125],
+    [8,270,218,222],[274,275,208,210]];
+  function streetMesh(n,mat,size=1024){
+    const pos=[],uv=[],col=[],idx=[];
+    function point(p,rect,u,v,tint){
+      const i=pos.length/3,c=shade(tint);
+      pos.push(...p);uv.push((rect[0]+1+u*(rect[2]-2))/size,1-(rect[1]+1+v*(rect[3]-2))/size);
+      col.push(c.r,c.g,c.b);return i;
+    }
+    function quad(points,rect,tint,cut=[0,0,1,1]){
+      const [u,v,r,b]=cut,i=pos.length/3;
+      point(points[0],rect,u,b,tint);point(points[1],rect,r,b,tint);
+      point(points[2],rect,r,v,tint);point(points[3],rect,u,v,tint);
+      idx.push(i,i+1,i+2,i,i+2,i+3);
+    }
+    function finishMesh(name){
+      const g=new T.BufferGeometry();
+      g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+      g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+      g.setAttribute('color',new T.Float32BufferAttribute(col,3));g.setIndex(idx);
+      g.computeVertexNormals();g.computeBoundingSphere();
+      const mesh=new T.Mesh(g,mat);mesh.name=name;n.add(mesh);
+    }
+    return {point,quad,idx,finish:finishMesh};
+  }
   function crate(n){
-    box(n,'#665444',0,.39,0,1.77,.68,.86);
-    for(let j=0;j<4;j++)for(const k of [-1,1]){
-      box(n,j%2?'#936a47':'#a97b54',0,.14+j*.16,k*.445,1.86,.143,.055);
-      box(n,j%2?'#865f44':'#966e4e',k*.913,.14+j*.16,0,.058,.143,.92);
+    const mats=obstacleSurfaces(),body=streetMesh(n,mats.matte),plants=streetMesh(n,mats.plants,512);
+    const metal=streetMesh(n,mats.steel),woodTint=['#e6e3d9','#d6d3c7','#f2ebdd','#dad6ca'];
+    const steel=streetRects.steel,whiteRect=streetRects.white;
+    let seed=1277;
+    function random(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;}
+    // Galvanised planting liner and raised skid feet let water drain below the treated timber.
+    box(n,'#514c42',0,.315,0,1.763,.475,.824);
+    for(const x of [-.635,.635])box(n,'#47423a',x,.04,0,.135,.08,.77);
+    for(let i=0;i<4;i++)for(const side of [-1,1]){
+      const lo=.083+i*.128,hi=lo+.12,w=.923,z=.466,rect=streetRects['board'+(i+(side<0?1:0))%4];
+      const color=woodTint[(i+(side>0?2:0))%4];
+      body.quad([[-w,lo,side*z],[w,lo,side*z],[w,hi,side*z],[-w,hi,side*z]],rect,color);
+      body.quad([[-w,hi,side*z],[w,hi,side*z],[w,hi,side*(z-.044)],[-w,hi,side*(z-.044)]],rect,color,[0,.02,1,.28]);
+      body.quad([[side*w,lo,-z],[side*w,lo,z],[side*w,hi,z],[side*w,hi,-z]],rect,color,[.14,0,.69,1]);
+      body.quad([[side*w,hi,-z],[side*w,hi,z],[side*(w-.045),hi,z],[side*(w-.045),hi,-z]],rect,color,[.15,.42,.71,.67]);
     }
-    box(n,'#66513b',0,.71,0,1.72,.079,.76);
-    for(let i=0;i<31;i++){
-      const x=Math.sin(i*54.3)*.775,z=Math.cos(i*66.9)*.312,y=.75+Math.abs(Math.sin(i*12.7))*.12;
-      oval(n,['#48634c','#586a49','#798154','#645752'][i%4],x,y,z,.129,.135,.108,i*.2,0,i*.7);
-      if(i%3===0)oval(n,['#bf8263','#bea26e','#a86172'][i%3||Math.floor(i/3)%3],x,y+.108,z,.053,.054,.053);
+    for(const x of [-.923,.923])for(const z of [-.466,.466]){
+      const sx=Math.sign(x),sz=Math.sign(z),x0=x+sx*.003,z0=z+sz*.003;
+      metal.quad([[x0,.073,z0],[x0-sx*.061,.073,z0],[x0-sx*.061,.604,z0],[x0,.604,z0]],steel,'#696b62');
+      metal.quad([[x0,.073,z0],[x0,.073,z0-sz*.055],[x0,.604,z0-sz*.055],[x0,.604,z0]],steel,'#707069');
+      for(const y of [.136,.505])cylinder(n,'#969387',x-sx*.027,y,z0+sz*.003,.012,.007,.012,PI/2);
     }
+    for(const side of [-1,1]){
+      body.quad([[-.897,.595,side*.449],[.897,.595,side*.449],[.897,.595,side*.427],[-.897,.595,side*.427]],
+        whiteRect,'#646057');
+    }
+    body.quad([[-.894,.559,.437],[.894,.559,.437],[.894,.559,-.437],[-.894,.559,-.437]],streetRects.earth,'#e3dbcf');
+    function leaf(x,y,z,angle,length,width,rise,rectIndex,tint){
+      const dx=Math.cos(angle),dz=Math.sin(angle),i=plants.idx,rect=leafRects[rectIndex];
+      const ids=[];
+      for(const u of [0,.5,1])for(const v of [0,.5,1]){
+        const side=(v-.5)*width,arch=Math.sin(u*PI)*length*.21;
+        ids.push(plants.point([x+dx*length*u-dz*side,y+rise*u+arch-(v===.5?0:width*.15),
+          z+dz*length*u+dx*side],rect,u,v,tint));
+      }
+      for(const a of [0,1,3,4])i.push(ids[a],ids[a+1],ids[a+4],ids[a],ids[a+4],ids[a+3]);
+    }
+    function bloom(x,y,z,scale,angle,tilt,rect,tint){
+      const dx=Math.cos(angle),dz=Math.sin(angle),ids=[];
+      for(const u of [-1,0,1])for(const v of [-1,0,1]){
+        const rim=Math.max(Math.abs(u),Math.abs(v))*.011;
+        ids.push(plants.point([x+(dx*u-dz*v)*scale,y+rim+scale*tilt*v,
+          z+(dz*u+dx*v)*scale],leafRects[rect],.5+.5*u,.5+.5*v,tint));
+      }
+      for(const a of [0,1,3,4])plants.idx.push(ids[a],ids[a+1],ids[a+4],ids[a],ids[a+4],ids[a+3]);
+    }
+    function stem(base,mid,tip){
+      // Three rings form one continuous bent stalk. Hidden end caps are unnecessary at this width.
+      const ids=[];
+      for(const [center,r,tint] of [[base,.0032,'#50573a'],[mid,.0030,'#616b44'],[tip,.0017,'#707a50']]){
+        for(let i=0;i<4;i++){
+          const a=i*PI/2;
+          ids.push(body.point([center[0]+r*Math.cos(a),center[1],center[2]+r*Math.sin(a)],
+            whiteRect,.5,.5,tint));
+        }
+      }
+      for(let j=0;j<2;j++)for(let i=0;i<4;i++){
+        const a=j*4+i,b=j*4+(i+1)%4;
+        body.idx.push(ids[a],ids[a+4],ids[b+4],ids[a],ids[b+4],ids[b]);
+      }
+    }
+    // Opposite pairs on branching shoots leave some pockets of real soil between crowns.
+    for(let plant=0;plant<16;plant++){
+      const px=-.715+(plant%6)*.278+(random()-.5)*.084;
+      const pz=-.267+Math.floor(plant/6)*.248+(random()-.5)*.077;
+      const baseAngle=random()*PI*2,size=.71+.44*random();
+      for(let branch=0;branch<4;branch++){
+        const a=baseAngle+branch*1.72+(random()-.5)*.7;
+        const reach=(.047+.094*random())*size,h=(.158+.143*random())*size;
+        const cx=Math.cos(a)*reach,cz=Math.sin(a)*reach;
+        const mid=[px+cx*.29,.558+h*.5,pz+cz*.29],tip=[px+cx,.558+h,pz+cz];
+        stem([px,.557,pz],mid,tip);
+        for(let node=0;node<3;node++){
+          const t=.23+node*.28,angle=a+(node%2?.84:-.57);
+          for(const flank of [0,1]){
+            const len=(.076+random()*.049)*size*(1-node*.11);
+            leaf(px+cx*t,.558+h*t,pz+cz*t,angle+flank*PI,len,len*(.43+.13*random()),
+              len*(.36-random()*.55),Math.floor(random()*4),
+              ['#e1e4c2','#f0efcf','#d0dab6','#efeaca'][Math.floor(random()*4)]);
+          }
+        }
+        if(random()>.31){
+          const rad=(.020+.010*random())*size;
+          bloom(tip[0],tip[1],tip[2],rad,a,.22+random()*.87,4+Math.floor(random()*2),
+            ['#f3dbe0','#fff3ec','#dcbdce','#f7cfd5'][Math.floor(random()*4)]);
+        }
+      }
+    }
+    body.finish('Wood slats and damp soil');metal.finish('Galvanised corner straps');
+    plants.finish('Scanned periwinkle leaves and flowers');
   }
   function bin(n){
-    for(const k of [-1,1])for(const z of [-.31,.31])oval(n,'#282d34',k*.45,.09,z,.065,.086,.07);
-    box(n,'#445954',0,.48,0,1.01,.81,.76);
-    for(let i=-2;i<=2;i++)for(const k of [-1,1])box(n,'#698078',i*.181,.45,k*.392,.048,.58,.033);
-    box(n,'#2d3f41',0,.91,0,1.1,.105,.824);
-    for(const k of [-1,1])box(n,'#50615c',k*.256,.972,0,.481,.042,.76);
-    box(n,'#a1a896',0,.73,.407,.25,.10,.012);
+    const mats=obstacleSurfaces(),sheet=streetMesh(n,mats.steel),signs=streetMesh(n,mats.matte);
+    const zinc=streetRects.steel,swatch=streetRects.white;
+    function section(w,d,y,r){
+      return [[-w+r,y,d],[w-r,y,d],[w,y,d-r],[w,y,-d+r],
+        [w-r,y,-d],[-w+r,y,-d],[-w,y,-d+r],[-w,y,d-r]];
+    }
+    function skin(lo,hi,color,range){
+      for(let i=0;i<8;i++){
+        const j=(i+1)%8;
+        sheet.quad([lo[i],lo[j],hi[j],hi[i]],zinc,color,range||[.025,.04,i%2?.113:.962,.973]);
+      }
+    }
+    // Rolled lip above a tapered, pressed galvanized shell, with four independent swivel castors.
+    const bottom=section(.558,.322,.232,.054),mid=section(.566,.339,.28,.05);
+    const shoulder=section(.634,.412,.944,.046),lip=section(.654,.429,1.004,.044);
+    skin(bottom,mid,'#a3a29d');skin(mid,shoulder,'#e9e9e7');skin(shoulder,lip,'#c8c9c7');
+    skin(section(.659,.433,.989,.047),section(.659,.433,1.025,.047),'#d0d1d0',[.1,.12,.87,.20]);
+    sheet.quad([[-.56,.232,.324],[.56,.232,.324],[.56,.232,-.324],[-.56,.232,-.324]],zinc,'#7c8079');
+    function frontZ(y){return .339+(y-.28)*(.412-.339)/(.944-.28);}
+    for(const dir of [-1,1]){
+      for(const x of [-.472,-.27,.27,.472]){
+        const y0=.318,y1=.791,dx=x*.065,zo=frontZ(y0),zt=frontZ(y1);
+        const low=[x-dx,y0,dir*(zo+.002)],high=[x,y1,dir*(zt+.002)];
+        const p=[low[0]-.030,y0+.034,dir*(zo+.009)],q=[high[0]-.029,y1-.025,dir*(zt+.008)];
+        const r=[low[0],y0+.028,dir*(zo+.023)],s=[x,y1-.018,dir*(zt+.024)];
+        const t=[low[0]+.030,y0+.034,dir*(zo+.009)],u=[x+.029,y1-.025,dir*(zt+.008)];
+        sheet.quad([low,p,q,high],zinc,'#e4e4e1',[.13,.14,.18,.72]);
+        sheet.quad([p,r,s,q],zinc,'#e6e6e4',[.18,.14,.22,.72]);
+        sheet.quad([r,t,u,s],zinc,'#d1d1ce',[.22,.14,.25,.72]);
+        sheet.quad([t,low,high,u],zinc,'#d9dad6',[.25,.14,.3,.72]);
+      }
+    }
+    // Snap-strips on the upper corners and a small, weathered collection label.
+    for(const x of [-.491,.491]){
+      const y=.865,w=.064,h=.044;
+      signs.quad([[x-w,y-h,frontZ(y-h)+.003],[x+w,y-h,frontZ(y-h)+.003],
+        [x+w,y+h,frontZ(y+h)+.003],[x-w,y+h,frontZ(y+h)+.003]],streetRects.reflector,'#e0ddd0');
+    }
+    signs.quad([[-.183,.683,frontZ(.683)+.003],[.183,.683,frontZ(.683)+.003],
+      [.183,.816,frontZ(.816)+.003],[-.183,.816,frontZ(.816)+.003]],streetRects.label,'#f2eee0');
+    // Moulded hinged lid with rounded crown, rain channels and two open, graspable handles.
+    const lidProfile=[[-.43,1.018],[-.432,1.055],[-.35,1.109],[-.18,1.163],
+      [.02,1.177],[.213,1.153],[.372,1.09],[.444,1.056],[.444,1.018]];
+    for(let i=0;i<lidProfile.length-1;i++){
+      const [za,ya]=lidProfile[i],[zb,yb]=lidProfile[i+1];
+      sheet.quad([[-.654,ya,za],[.654,ya,za],[.654,yb,zb],[-.654,yb,zb]],
+        zinc,i%2?'#535c56':'#56615b',[.07,.2+i*.057,.89,.257+i*.057]);
+      for(const x of [-.654,.654])sheet.quad([[x,1.016,za],[x,1.016,zb],[x,yb,zb],[x,ya,za]],
+        zinc,'#525953',[.32,.09,.63,.17]);
+    }
+    for(const x of [-.51,-.196,.196,.51]){
+      for(let i=2;i<6;i++){
+        const [z0,y0]=lidProfile[i],[z1,y1]=lidProfile[i+1];
+        sheet.quad([[x-.012,y0+.001,z0],[x+.009,y0+.012,z0],[x+.009,y1+.012,z1],[x-.012,y1+.001,z1]],
+          zinc,'#707872',[.4,.15,.46,.64]);
+        sheet.quad([[x+.009,y0+.012,z0],[x+.022,y0+.001,z0],[x+.022,y1+.001,z1],[x+.009,y1+.012,z1]],
+          zinc,'#58635c',[.43,.2,.47,.66]);
+      }
+    }
+    for(const x of [-.36,.36]){
+      for(const xx of [x-.073,x+.073])rod(n,'#454e48',[xx,1.097,.349],[xx,1.141,.379],.012);
+      rod(n,'#505852',[x-.074,1.14,.379],[x+.074,1.14,.379],.014);
+      cylinder(n,'#7e8079',x,1.028,-.438,.026,.13,.026,0,PI/2);
+    }
+    for(const side of [-1,1]){
+      // The collection lorry engages these cylindrical trunnions on the side plates.
+      sheet.quad([[side*.632,.829,-.125],[side*.632,.829,.125],[side*.651,.966,.121],[side*.651,.966,-.121]],
+        zinc,'#c0c3b9',[.05,.10,.53,.44]);
+      cylinder(n,'#a8aca0',side*.677,.918,0,.043,.095,.043,0,PI/2);
+      cylinder(n,'#a5a89e',side*.723,.918,0,.064,.021,.064,0,PI/2);
+      for(const front of [-1,1]){
+        const x=side*.473,z=front*.265;
+        cylinder(n,'#727970',x,.221,z,.058,.031,.058);
+        cylinder(n,'#899083',x,.193,z,.035,.041,.035);
+        const axleZ=z+.028*side;
+        for(const offset of [-.033,.033]){
+          rod(n,'#9b9d91',[x+offset,.184,z],[x+offset,.107,axleZ],.012);
+        }
+        cylinder(n,'#363a39',x,.0894,axleZ,.094,.057,.094,0,PI/2);
+        cylinder(n,'#777e78',x,.0894,axleZ,.052,.059,.052,0,PI/2);
+        cylinder(n,'#a0a296',x,.0894,axleZ,.018,.069,.018,0,PI/2);
+      }
+    }
+    sheet.finish('Pressed metal, lid and lifting plates');signs.finish('Municipal label and reflectors');
   }
   function bollard(n,x,z,h=.74){
     cylinder(n,'#666975',x,.04,z,.138,.08,.138);
@@ -1384,6 +1585,52 @@
     const decal=new T.Mesh(new T.PlaneGeometry(1.28,2.048),new T.MeshBasicMaterial({map:lettering,transparent:true,depthWrite:false}));
     decal.position.set(0,1.088,.455);g.add(decal);
   }
+
+  function cocktailTable(g){
+    // Keep the cap's original planar UVs. Ordinary street props use projected vertex-colour UVs.
+    const scan=window.KGClubSurfaces.oak,loader=new T.TextureLoader();
+    const oak=loader.load(scan.map),grain=loader.load(scan.normal);
+    for(const tex of [oak,grain]){
+      tex.anisotropy=4;tex.wrapS=tex.wrapT=T.RepeatWrapping;
+      tex.repeat.set(.74,.74);tex.offset.set(.12,.19);
+    }
+    oak.colorSpace=T.SRGBColorSpace;
+    const surface=new T.MeshStandardMaterial({map:oak,normalMap:grain,
+      normalScale:new T.Vector2(.29,.29),roughness:.48,metalness:.015});
+    surface.name='Cocktail table / oiled oak';
+    const top=new T.Mesh(new T.CylinderGeometry(.455,.450,.048,48),surface);
+    top.position.y=1.026;top.castShadow=true;top.receiveShadow=true;g.add(top);
+    const brass=new T.MeshStandardMaterial({vertexColors:true,metalness:.52,roughness:.36});
+    const glass=new T.MeshStandardMaterial({vertexColors:true,metalness:.035,roughness:.12,
+      transparent:true,opacity:.43,depthWrite:false,side:T.DoubleSide});
+    const disc=new T.CylinderGeometry(1,1,1,36);
+    function circle(c,x,y,z,r,h,mat=paint){
+      primitive(g,disc,c,x,y,z,r,h,r,0,0,0,mat);
+    }
+    function turned(c,x,y,z,profile,mat=paint){
+      const lathe=new T.LatheGeometry(profile.map(([r,h])=>new T.Vector2(r,h)),24);
+      primitive(g,lathe,c,x,y,z,1,1,1,0,0,0,mat);
+    }
+    // Heavy flared base and cast upright, with spun brass at both ends.
+    turned('#47433d',0,.014,0,[[.025,0],[.291,0],[.291,.021],[.277,.036],
+      [.17,.056],[.096,.080],[.069,.113],[.061,.170],[.044,.194],[.042,.897],
+      [.067,.920],[.074,.943],[.165,.968],[.16,.986],[.025,.986]],brass);
+    circle('#9a8159',0,.187,0,.063,.024,brass);
+    circle('#9d8053',0,.924,0,.070,.018,brass);
+    circle('#886c48',0,.998,0,.448,.013,brass);
+    // A tall stemmed glass and a second short drink have distinct silhouettes in a low camera.
+    circle('#755440',-.166,1.052,.120,.059,.004);
+    turned('#d2dfd8',-.166,1.055,.120,[[.001,0],[.042,0],[.042,.004],
+      [.008,.011],[.006,.082],[.035,.104],[.054,.151],[.052,.152],[.032,.107],[.004,.088]],glass);
+    turned('#aa6448',-.166,1.055,.120,[[.002,.087],[.032,.107],[.046,.137],[0,.137]]);
+    circle('#82745d',.203,1.052,-.103,.054,.004);
+    turned('#dae6e4',.203,1.055,-.103,[[.001,0],[.040,0],[.046,.111],
+      [.042,.111],[.036,.012],[.001,.012]],glass);
+    turned('#8a603e',.203,1.055,-.103,[[.001,.013],[.035,.013],[.040,.070],[0,.070]]);
+    box(g,'#d7c6a9',.079,1.052,.164,.112,.004,.094,0,.36,0);
+    box(g,'#b3a68e',.101,1.055,.163,.061,.003,.084,0,.36,0);
+  }
+
   function obstacle(type,deck=window.KGRun?.busDeck){
     if(!props.has(type)){
       const g=group(null,type);
@@ -1409,6 +1656,29 @@
         case 'bench':bench(g);break;
         case 'vending':vending(g);break;
         case 'scissorGate':stationFoldingBarrier(g);break;
+        case 'clubTable':cocktailTable(g);break;
+        case 'soundCase': {
+          // Plywood touring trunk, recessed latches, aluminium edging and four castors.
+          box(g,'#343c3e',0,.438,0,1.12,.57,.67);
+          for(const y of [.167,.536,.710]) {
+            for(const z of [-.334,.334])box(g,'#a4a19a',0,y,z,1.14,.026,.027);
+            for(const x of [-.558,.558])box(g,'#999a94',x,y,0,.026,.026,.676);
+          }
+          for(const x of [-.53,.53])for(const z of [-.31,.31]){
+            box(g,'#a3a39c',x,.44,z,.048,.55,.048);
+            box(g,'#858983',x,.725,z,.082,.046,.078);
+            cylinder(g,'#322f30',x*.85,.084,z*.84,.074,.050,.074,0,PI/2);
+            box(g,'#93938c',x*.85,.138,z*.84,.08,.08,.075);
+          }
+          for(const x of [-.38,.38]){
+            box(g,'#545753',x,.52,.350,.109,.13,.014);
+            box(g,'#c4c0a9',x,.53,.361,.070,.061,.012);
+          }
+          box(g,'#252629',0,.385,.348,.24,.093,.017);
+          box(g,'#999d98',0,.386,.362,.17,.025,.02);
+          box(g,'#ded1a6',-.35,.34,.352,.21,.062,.015,0,0,.042);
+          break;
+        }
         case 'wetFloor':{
           const yellow='#d9ad43',line='#4b4534';
           for(const k of [-1,1]){

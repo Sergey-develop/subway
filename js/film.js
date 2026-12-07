@@ -35,17 +35,20 @@
     }`;
   const finish=`
     uniform sampler2D sceneLight, nearGlow, farGlow;
-    uniform float underground, grainFrame;
+    uniform float underground, daylight;
     varying vec2 uvScreen;
     void main(){
       vec3 c=texture2D(sceneLight,uvScreen).rgb;
+      #ifdef CITY_BLOOM
       vec3 tight=texture2D(nearGlow,uvScreen).rgb;
       vec3 broad=texture2D(farGlow,uvScreen).rgb;
-      c+=(tight*mix(.09,.19,underground)+broad*mix(.085,.16,underground))*vec3(1.05,1.,.965);
+      c+=(1.-daylight)*(tight*mix(.09,.19,underground)+broad*mix(.085,.16,underground))*vec3(1.05,1.,.965);
+      #endif
       gl_FragColor=vec4(c,1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
       c=gl_FragColor.rgb;
+      #ifdef CITY_BLOOM
       float l=dot(c,vec3(.2126,.7152,.0722));
       float chroma=max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b));
       // Favour muted surfaces. Already saturated cans and signage need less lift.
@@ -57,14 +60,12 @@
       c+=vec3(.008,.002,-.004)*sun;
       vec2 edge=uvScreen*(1.-uvScreen);
       float corners=1.-clamp(16.*edge.x*edge.y,0.,1.);
-      c*=1.-.078*corners*corners;
-      float grain=fract(52.9829189*fract(dot(gl_FragCoord.xy+grainFrame,vec2(.06711056,.00583715))))-.5;
-      c+=grain*.005*(1.-smoothstep(.68,1.,l));
+      c*=1.-(.078-.05*daylight)*corners*corners;
+      #endif
       gl_FragColor=vec4(clamp(c,0.,1.),1.);
     }`;
 
   function create(T,renderer){
-    const canvas=renderer.domElement;
     const canBloom=renderer.extensions.has('EXT_color_buffer_float');
     let worldTarget,bright,across,soft,wide,triangle,quad,postCamera,postScene;
     let pre,blur,grade,quality='auto',lastW=0,lastH=0,lastSamples=-1;
@@ -75,17 +76,23 @@
       return new T.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,uniforms,
         depthTest:false,depthWrite:false,blending:T.NoBlending,toneMapped});
     }
+    const useBloom=()=>canBloom&&quality!=='low';
     function target(depth=false){
-      return new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:depth,stencilBuffer:false,
+      return new T.WebGLRenderTarget(1,1,{type:canBloom?T.HalfFloatType:T.UnsignedByteType,depthBuffer:depth,stencilBuffer:false,
         minFilter:T.LinearFilter,magFilter:T.LinearFilter,generateMipmaps:false});
     }
     function prepare(){
       if(worldTarget)return;
-      worldTarget=target(true);bright=target();across=target();soft=target();wide=target();
-      const inputs=()=>({source:{value:null},stepUV:{value:new T.Vector2()}});
-      pre=material(sampleLight,inputs());blur=material(diffuseLight,inputs());
-      grade=material(finish,{sceneLight:{value:worldTarget.texture},nearGlow:{value:soft.texture},
-        farGlow:{value:wide.texture},underground:{value:0},grainFrame:{value:0}},true);
+      worldTarget=target(true);
+      if(useBloom()){
+        bright=target();across=target();soft=target();wide=target();
+        const inputs=()=>({source:{value:null},stepUV:{value:new T.Vector2()}});
+        pre=material(sampleLight,inputs());blur=material(diffuseLight,inputs());
+      }
+      grade=material(finish,{sceneLight:{value:worldTarget.texture},nearGlow:{value:soft?.texture||null},
+        farGlow:{value:wide?.texture||null},underground:{value:0},
+        daylight:{value:0}},true);
+      if(useBloom())grade.defines={CITY_BLOOM:1};
       triangle=new T.BufferGeometry();
       triangle.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3));
       quad=new T.Mesh(triangle,grade);quad.frustumCulled=false;
@@ -96,22 +103,21 @@
       const scale=Math.min(1,renderer.capabilities.maxTextureSize/Math.max(1,size.x,size.y),
         Math.sqrt((quality==='high'?3200000:2200000)/Math.max(1,size.x*size.y)));
       const w=Math.max(1,Math.round(size.x*scale)),h=Math.max(1,Math.round(size.y*scale));
-      const msaa=samples.find(n=>n>0&&n<=4&&(quality==='high'||w*h<=1350000))||0;
+      const msaa=useBloom()?(samples.find(n=>n>0&&n<=4&&(quality==='high'||w*h<=1350000))||0):0;
       if(w===lastW&&h===lastH&&msaa===lastSamples)return;
       if(msaa!==lastSamples){worldTarget.dispose();worldTarget.samples=msaa;}
       worldTarget.setSize(w,h);
       const qw=Math.max(1,Math.ceil(w/4)),qh=Math.max(1,Math.ceil(h/4));
-      for(const t of [bright,across,soft])t.setSize(qw,qh);
-      wide.setSize(Math.max(1,Math.ceil(w/8)),Math.max(1,Math.ceil(h/8)));
+      if(bright)for(const t of [bright,across,soft])t.setSize(qw,qh);
+      wide?.setSize(Math.max(1,Math.ceil(w/8)),Math.max(1,Math.ceil(h/8)));
       lastW=w;lastH=h;lastSamples=msaa;
     }
     function setQuality(value){
+      const oldBloom=useBloom();
       quality=value;
-      const economy=quality==='low'||!canBloom;
-      canvas.style.filter='';
-      if(economy&&worldTarget){
-        for(const t of [worldTarget,bright,across,soft,wide])t.dispose();
-        for(const m of [pre,blur,grade])m.dispose();
+      if(oldBloom!==useBloom()&&worldTarget){
+        for(const t of [worldTarget,bright,across,soft,wide])t?.dispose();
+        for(const m of [pre,blur,grade])m?.dispose();
         triangle.dispose();worldTarget=bright=across=soft=wide=quad=postScene=postCamera=pre=blur=grade=triangle=null;
         lastW=lastH=0;lastSamples=-1;
       }
@@ -124,35 +130,32 @@
       blur.uniforms.stepUV.value.set(x/from.width,y/from.height);
       pass(blur,into);
     }
-    function draw(scene,camera,underground,clock,motion,afterScene){
-      if(quality==='low'||!canBloom){
-        renderer.render(scene,camera);
-        afterScene?.(renderer,scene,camera);
-        stats.calls=renderer.info.render.calls;stats.triangles=renderer.info.render.triangles;
-        return;
-      }
+    function draw(scene,camera,underground,clock,motion,afterScene,daylight=0){
       prepare();resize();
       renderer.setRenderTarget(worldTarget);
       renderer.render(scene,camera);
       afterScene?.(renderer,scene,camera);
-      stats.calls=renderer.info.render.calls+6;stats.triangles=renderer.info.render.triangles+6;
-      const spread=Math.max(.65,Math.min(1.85,Math.min(lastW,lastH)/620));
-      pre.uniforms.source.value=worldTarget.texture;pre.uniforms.stepUV.value.set(1/lastW,1/lastH);
-      pass(pre,bright);
-      soften(bright,across,1.2*spread,0);
-      soften(across,soft,0,1.2*spread);
-      // The broad exposure around street lanterns needs a larger two-axis kernel.
-      soften(soft,across,3.8*spread,0);
-      soften(across,wide,0,3.8*spread);
+      const extraPasses=useBloom()?6:1;
+      stats.calls=renderer.info.render.calls+extraPasses;stats.triangles=renderer.info.render.triangles+extraPasses;
+      if(useBloom()){
+        const spread=Math.max(.65,Math.min(1.85,Math.min(lastW,lastH)/620));
+        pre.uniforms.source.value=worldTarget.texture;pre.uniforms.stepUV.value.set(1/lastW,1/lastH);
+        pass(pre,bright);
+        soften(bright,across,1.2*spread,0);
+        soften(across,soft,0,1.2*spread);
+        // The broad exposure around street lanterns needs a larger two-axis kernel.
+        soften(soft,across,3.8*spread,0);
+        soften(across,wide,0,3.8*spread);
+      }
       grade.uniforms.underground.value=underground;
-      grade.uniforms.grainFrame.value=quality==='high'&&motion?Math.floor(clock*20)%128:0;
+      grade.uniforms.daylight.value=daylight;
       pass(grade,null);
     }
     function sceneTarget(){
-      if(quality==='low'||!canBloom)return null;
       prepare();resize();return worldTarget;
     }
     return {draw,setQuality,sceneTarget,stats};
   }
   global.KGFilm={create};
 })(window);
+

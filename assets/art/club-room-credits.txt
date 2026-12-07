@@ -1,0 +1,16 @@
+Фотоматериалы интерьера КЛУБ-КЛУБ.
+Все исходные PBR-текстуры получены из Poly Haven под лицензией CC0 1.0 (https://polyhaven.com/license). Локальные копии уменьшены и закодированы в WebP. Каждому материалу соответствуют синхронные карты цвета, касательных нормалей OpenGL и шероховатости.
+
+Herringbone Parquet — Jenelle van Heerden, Sergej Majboroda. https://polyhaven.com/a/herringbone_parquet
+Fine Grained Wood — Rob Tuytel. https://polyhaven.com/a/fine_grained_wood
+Brown Leather — Rob Tuytel. https://polyhaven.com/a/brown_leather
+Metal Plate 02 — Rob Tuytel. https://polyhaven.com/a/metal_plate_02
+Red Bricks 04 — Rob Tuytel. https://polyhaven.com/a/red_bricks_04
+Brown Floor Tiles — Rob Tuytel. https://polyhaven.com/a/brown_floor_tiles
+
+Фотография стекла и этикеток на бутылках за стойкой — Wilfredor, «Bottles of cachaça and spirits on the shelves of a bar, São Paulo», 26 марта 2016 года. CC0 1.0. Из фотографии вырезаны изображения отдельных бутылок, выровнен масштаб, уменьшена насыщенность. WebP-атлас наложен на объёмные модели. Источник: https://commons.wikimedia.org/wiki/File:Bottles_of_cacha%C3%A7a_and_spirits_on_the_shelves_of_a_bar,_S%C3%A3o_Paulo.jpg
+Условия: https://creativecommons.org/publicdomain/zero/1.0/
+
+Световая панорама Warm Bar. Съёмка Greg Zaal, обработка Jarod Guest. Poly Haven, CC0. https://polyhaven.com/a/warm_bar
+
+Концертная фотография из коллекции William P. Gottlieb, Library of Congress. Общественное достояние. https://hdl.loc.gov/loc.music/gottlieb.06851
