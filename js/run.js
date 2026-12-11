@@ -512,6 +512,7 @@
     scene.add(hemi, sun, rim);
     let lastShadow=-Infinity;
     const desktopShadows=Boolean(global.matchMedia?.('(pointer: fine)').matches)
+      && (global.navigator.hardwareConcurrency ?? 4)>=6
       && renderer.capabilities?.maxTextureSize>=8192;
     let autoShadows=desktopShadows;
     if(renderer.shadowMap&&sun.shadow){
@@ -618,7 +619,8 @@
         renderer.shadowMap.enabled=cfg.quality==='high'||(autoEconomy&&autoShadows);sun.castShadow=renderer.shadowMap.enabled;
         lastShadow=-Infinity;sun.shadow.needsUpdate=true;
       }
-      const cap = cfg.quality === 'low' ? .95 : cfg.quality === 'high' ? 1.8 : 1.45;
+      qualityBad=qualityGood=0;
+      const cap = cfg.quality === 'low' ? .95 : cfg.quality === 'high' ? 1.8 : desktopShadows ? 1.25 : .9;
       pixelRatio = Math.min(global.devicePixelRatio || 1, cap);
       resize();
     }
@@ -700,6 +702,8 @@
       onProgress(0,'Подготовка персонажа');
       await waitFor(actors.prepareRunner(cfg.skin),90000,'Не завершилась загрузка персонажа.');
       pickRunner();
+      // The map initially shows distance zero, which is not the starting station.
+      city.update(COURSE_START,0,0);
       if(pickupLights&&!pickupLights.instanceColor)pickupLights.setColorAt(0,pickupColors.coin);
       const samples=new T.Group();
       // Build expensive prop templates once. Additional copies share their buffers
@@ -730,6 +734,23 @@
         renderer.setRenderTarget(film?.sceneTarget()||null);
         scene.add(samples);
         await waitFor(renderer.compileAsync(scene,camera),90000,'Видеодрайвер не завершил подготовку шейдеров.');
+        const textures=new Set();
+        scene.traverseVisible(object=>{
+          for(const material of Array.isArray(object.material)?object.material:[object.material]){
+            if(!material)continue;
+            for(const value of Object.values(material)){
+              if(value?.isTexture && !value.isRenderTargetTexture)textures.add(value);
+            }
+          }
+        });
+        let uploaded=0;
+        slice=performance.now();
+        for(const texture of textures){
+          renderer.initTexture(texture);
+          if(performance.now()-slice>=7 || ++uploaded>=4){
+            await nextFrame();slice=performance.now();uploaded=0;
+          }
+        }
       }finally{
         samples.removeFromParent();samples.clear();
         renderer.setRenderTarget(oldTarget);
@@ -1383,16 +1404,16 @@
       qualityBad = elapsed > 0.025 ? qualityBad+elapsed : Math.max(0,qualityBad-elapsed*0.4);
       qualityGood = elapsed < 0.019 ? qualityGood+elapsed : 0;
       const cap = Math.min(1.45, global.devicePixelRatio || 1, Math.sqrt(2100000 / (width * height)));
-      if(qualityBad>1.3 && autoShadows && pixelRatio<=.83 && renderer.shadowMap){
+      if(qualityBad>.55 && autoShadows && renderer.shadowMap){
         autoShadows=false;renderer.shadowMap.enabled=false;sun.castShadow=false;
         qualityBad=qualityGood=0;
         return;
       }
-      if (qualityBad>1.3 && pixelRatio>0.61) {
+      if (qualityBad>.7 && pixelRatio>0.61) {
         pixelRatio = Math.min(pixelRatio, Math.max(0.6,pixelRatio-0.18));
         renderer.setPixelRatio(pixelRatio);
         qualityBad=qualityGood=0;
-      } else if (qualityGood>8 && pixelRatio<cap) {
+      } else if (qualityGood>12 && pixelRatio<cap) {
         pixelRatio=Math.min(cap,pixelRatio+0.12);
         renderer.setPixelRatio(pixelRatio);
         qualityBad=qualityGood=0;
@@ -1415,7 +1436,8 @@
       const elapsed = lastFrame ? (stamp-lastFrame)/1000 : 0;
       lastFrame=stamp;
       adaptTiming(elapsed);
-      const dt = clamp(elapsed,0,0.25);
+      // A stalled frame must not trigger a second stall by simulating 22 ticks at once.
+      const dt = clamp(elapsed,0,6*STEP);
       if (mode === 'running') {
         dtCarry += dt;
         while (dtCarry >= STEP && mode === 'running') { simulate(STEP); dtCarry -= STEP; }
