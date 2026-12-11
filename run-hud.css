@@ -1,14 +1,28 @@
 #countdown {
   position:absolute;
   z-index:4;
-  inset:0;
+  top:clamp(72px,24%,210px);
+  left:50%;
+  transform:translateX(-50%);
+  width:clamp(86px,16vmin,128px);
+  height:clamp(44px,9vmin,68px);
   display:grid;
   place-items:center;
   pointer-events:none;
-  font:700 clamp(80px,20vmin,180px)/1 "Run Marker",sans-serif;
-  color:#ffcb1a;
-  -webkit-text-stroke:.035em #181521;
-  text-shadow:4px 5px #181521;
+  isolation:isolate;
+  font:400 clamp(29px,6vmin,48px)/1 "Russo One",sans-serif;
+  color:#21191d;
+}
+#countdown::before {
+  content:"";
+  position:absolute;
+  inset:0;
+  z-index:-1;
+  background:#ffd019;
+  border:3px solid #21191d;
+  border-radius:4px;
+  box-shadow:3px 4px #21191d;
+  transform:skewX(-11deg) rotate(-3deg);
 }
 #countdown[hidden] {display:none}
 

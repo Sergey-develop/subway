@@ -511,10 +511,9 @@
     rim.position.set(6, 6, 7);
     scene.add(hemi, sun, rim);
     let lastShadow=-Infinity;
-    const desktopShadows=Boolean(global.matchMedia?.('(pointer: fine)').matches)
+    const desktopGPU=Boolean(global.matchMedia?.('(pointer: fine)').matches)
       && (global.navigator.hardwareConcurrency ?? 4)>=6
       && renderer.capabilities?.maxTextureSize>=8192;
-    let autoShadows=desktopShadows;
     if(renderer.shadowMap&&sun.shadow){
       renderer.shadowMap.type=T.PCFShadowMap;
       sun.target.position.set(0,0,-13);scene.add(sun.target);
@@ -607,7 +606,6 @@
       Object.assign(cfg,next);
       if(previousQuality!==cfg.quality){
         preparedQuality=undefined;
-        if(cfg.quality==='auto')autoShadows=desktopShadows;
       }
       city.setSettings?.(cfg);
       if(graphicsConfigured&&previousQuality===cfg.quality)return;
@@ -616,11 +614,11 @@
       film?.setQuality(autoEconomy ? 'low' : cfg.quality);
       city.reflections.setQuality(cfg.quality);
       if(renderer.shadowMap&&sun.shadow){
-        renderer.shadowMap.enabled=cfg.quality==='high'||(autoEconomy&&autoShadows);sun.castShadow=renderer.shadowMap.enabled;
+        renderer.shadowMap.enabled=cfg.quality==='high';sun.castShadow=renderer.shadowMap.enabled;
         lastShadow=-Infinity;sun.shadow.needsUpdate=true;
       }
       qualityBad=qualityGood=0;
-      const cap = cfg.quality === 'low' ? .95 : cfg.quality === 'high' ? 1.8 : desktopShadows ? 1.25 : .9;
+      const cap = cfg.quality === 'low' ? .95 : cfg.quality === 'high' ? 1.8 : desktopGPU ? 1.25 : .9;
       pixelRatio = Math.min(global.devicePixelRatio || 1, cap);
       resize();
     }
@@ -801,13 +799,27 @@
       spawn({type:'hooves',lane:1,s:position+10.9,lift:.95});
       fill();
       resize();
-      if(countdown){change('countdown');return;}
+      if(countdown)return;
       drawOpeningFrame();
       launch();
     }
     function drawOpeningFrame() {
       poseScene(0);
       drawFrame();
+    }
+    async function prepareCountdown() {
+      drawOpeningFrame();
+      const gl=renderer.getContext();
+      const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+      if(fence){
+        try{
+          gl.flush();
+          const deadline=performance.now()+700;
+          while(performance.now()<deadline && gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED)
+            await nextFrame();
+        }finally{gl.deleteSync(fence);}
+      }
+      change('countdown');
     }
     function launch() {
       change('running');
@@ -1410,11 +1422,6 @@
       qualityBad = elapsed > 0.025 ? qualityBad+elapsed : Math.max(0,qualityBad-elapsed*0.4);
       qualityGood = elapsed < 0.019 ? qualityGood+elapsed : 0;
       const cap = Math.min(1.45, global.devicePixelRatio || 1, Math.sqrt(2100000 / (width * height)));
-      if(qualityBad>.55 && autoShadows && renderer.shadowMap){
-        autoShadows=false;renderer.shadowMap.enabled=false;sun.castShadow=false;
-        qualityBad=qualityGood=0;
-        return;
-      }
       if (qualityBad>.7 && pixelRatio>0.61) {
         pixelRatio = Math.min(pixelRatio, Math.max(0.6,pixelRatio-0.18));
         renderer.setPixelRatio(pixelRatio);
@@ -1492,7 +1499,7 @@
     global.addEventListener('resize',resize);
     global.document.addEventListener('visibilitychange',() => {if (global.document.hidden) pause();});
     setSettings(cfg);
-    return {start,drawOpeningFrame,launch,pause,resume,menu,setSettings,action,prepare,get state(){return mode;},get stats(){return {...stats};},
+    return {start,prepareCountdown,launch,pause,resume,menu,setSettings,action,prepare,get state(){return mode;},get stats(){return {...stats};},
       get performance(){const perf=film?.stats||renderer.info.render;return {drawCalls:perf.calls+city.reflections.stats.calls, triangles:perf.triangles+city.reflections.stats.triangles,
         active:live.length, pooled:[...free.values()].reduce((n,b)=>n+b.length,0), pixelRatio};}};
   }
