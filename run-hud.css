@@ -1,3 +1,17 @@
+#countdown {
+  position:absolute;
+  z-index:4;
+  inset:0;
+  display:grid;
+  place-items:center;
+  pointer-events:none;
+  font:700 clamp(80px,20vmin,180px)/1 "Run Marker",sans-serif;
+  color:#ffcb1a;
+  -webkit-text-stroke:.035em #181521;
+  text-shadow:4px 5px #181521;
+}
+#countdown[hidden] {display:none}
+
 /* The transparent ink plates come from the portrait gameplay drawing. */
 #million-sticker {
   position:absolute; z-index:2; isolation:isolate; pointer-events:none;

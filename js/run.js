@@ -772,7 +772,7 @@
         await preparing;
       }
     }
-    function start(seed) {
+    function start(seed, countdown=false) {
       while (live.length) recycle(live.length-1);
       route = makeRoute(Number.isFinite(seed) ? seed : (Math.random() * 4294967296) >>> 0);
       position=COURSE_START;
@@ -801,11 +801,17 @@
       spawn({type:'hooves',lane:1,s:position+10.9,lift:.95});
       fill();
       resize();
+      if(countdown){change('countdown');return;}
+      drawOpeningFrame();
+      launch();
+    }
+    function drawOpeningFrame() {
+      poseScene(0);
+      drawFrame();
+    }
+    function launch() {
       change('running');
       callbacks.onStats?.({...stats});
-      poseScene(0);
-      // Draw a real frame synchronously so startup failures can reach the menu.
-      drawFrame();
       emit('chaseStart');
       schedule(true);
     }
@@ -1486,7 +1492,7 @@
     global.addEventListener('resize',resize);
     global.document.addEventListener('visibilitychange',() => {if (global.document.hidden) pause();});
     setSettings(cfg);
-    return {start,pause,resume,menu,setSettings,action,prepare,get state(){return mode;},get stats(){return {...stats};},
+    return {start,drawOpeningFrame,launch,pause,resume,menu,setSettings,action,prepare,get state(){return mode;},get stats(){return {...stats};},
       get performance(){const perf=film?.stats||renderer.info.render;return {drawCalls:perf.calls+city.reflections.stats.calls, triangles:perf.triangles+city.reflections.stats.triangles,
         active:live.length, pooled:[...free.values()].reduce((n,b)=>n+b.length,0), pixelRatio};}};
   }

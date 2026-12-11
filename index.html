@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="style.css?v=webp-textures">
   <link rel="stylesheet" href="poster.css?v=webp-textures" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="hud-font.css?v=webp-textures" media="print" onload="this.media='all'">
-  <link rel="stylesheet" href="run-hud.css?v=webp-textures" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="run-hud.css?v=countdown" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="run-dialogs.css?v=webp-textures" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="poster-pages.css?v=webp-textures" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="panel-controls.css?v=webp-textures" media="print" onload="this.media='all'">
@@ -81,6 +81,7 @@
   </svg>
   <main id="stage" data-mode="menu">
     <canvas id="game" aria-label="Трёхмерная трасса Китай-города"></canvas>
+    <div id="countdown" role="status" hidden></div>
     <section id="home" class="station-home" aria-label="Главное меню">
       <div id="sticker-wall" class="decorative" aria-hidden="true">
         <img src="assets/art/menu-sticker-eye.webp" width="198" height="140" alt="" decoding="async">
@@ -174,6 +175,6 @@
   <script src="js/audio.js?v=safari-audio"></script>
   <script src="js/leaderboard-config.js?v=webp-textures"></script>
   <script src="js/leaderboard-client.js?v=webp-textures"></script>
-  <script src="js/ui.js?v=frame-pacing"></script>
+  <script src="js/ui.js?v=countdown"></script>
 </body>
 </html>

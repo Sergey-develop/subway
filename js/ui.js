@@ -9,7 +9,7 @@
   const runScripts = [...sharedAssets,'assets/art/facade-data.js','assets/art/street-data.js',
     'assets/art/metro-data.js','assets/art/metro-poster-atlas.js','assets/art/entrance-data.js','assets/art/square-data.js','assets/art/station-data.js','assets/art/heritage-stone-data.js','assets/art/road-block-data.js','assets/art/street-obstacle-data.js','assets/art/street-surfaces.js','assets/art/city-masonry.js','assets/art/venues-data.js','assets/art/club-room-data.js','assets/art/landscape-data.js',
     'assets/actors/police-data.js','assets/actors/bus-data.js','assets/actors/pickup-data.js','assets/audio/dinastiya-data.js','assets/audio/short-cues.js?v=pages-audio2','assets/audio/chase-loop.js?v=pages-audio2',
-    'assets/actors/shopper-data.js','assets/actors/metro-catcher-data.js',modelSource,'js/comic-ink.js','js/sedan.js','js/actors.js?v=double-case','js/metro-catcher.js','js/shopper.js?v=retarget-street-walk','assets/actors/slider-data.js','js/runner.js?v=character-lod-v2','js/street-life.js','js/venues.js?v=club-strobes','js/office.js','js/entrance.js','js/station-square.js','assets/art/wayout-banner.js','assets/art/ticket-office-data.js','assets/art/market-shelves.js','js/market.js','js/street-reflections.js?v=soft-glints','js/world.js?v=club-audibility','js/film.js?v=hyperspace','js/traffic.js','js/run.js?v=frame-pacing'];
+    'assets/actors/shopper-data.js','assets/actors/metro-catcher-data.js',modelSource,'js/comic-ink.js','js/sedan.js','js/actors.js?v=double-case','js/metro-catcher.js','js/shopper.js?v=retarget-street-walk','assets/actors/slider-data.js','js/runner.js?v=character-lod-v2','js/street-life.js','js/venues.js?v=club-strobes','js/office.js','js/entrance.js','js/station-square.js','assets/art/wayout-banner.js','assets/art/ticket-office-data.js','assets/art/market-shelves.js','js/market.js','js/street-reflections.js?v=soft-glints','js/world.js?v=club-audibility','js/film.js?v=hyperspace','js/traffic.js','js/run.js?v=countdown'];
   const defaults = {sound:true,volume:.65,quality:'auto',skin:1,density:.58,npcs:.65,events:.60};
   function read(key,fallback) {
     try { return JSON.parse(localStorage.getItem('kgrun.'+key)) ?? fallback; }
@@ -547,6 +547,7 @@
     if(mode==='menu'||mode==='arrest'||mode==='results')el('million-sticker').hidden=true;
     el('home').hidden=mode!=='menu';
     el('hud').hidden=!['running','paused','arrest'].includes(mode);
+    if(mode!=='countdown'&&mode!=='running')el('countdown').hidden=true;
     if(mode==='paused') pauseScreen(stats);
     else if(mode==='results') results(stats);
     else hidePanel();
@@ -636,6 +637,29 @@
     }
     return preparingGame;
   }
+  async function startCountdown(){
+    const counter=el('countdown');
+    counter.textContent='3';
+    counter.hidden=false;
+    engine.start(undefined,true);
+    const opening=performance.now();
+    await yieldFrame();
+    // Prime the real starting frame while the clock and controls are still stopped.
+    engine.drawOpeningFrame();
+    let last=performance.now();
+    let remaining=3000-Math.min(800,last-opening);
+    while(remaining>0 && engine.state==='countdown'){
+      const now=await new Promise(resolve=>requestAnimationFrame(resolve));
+      // Keep every digit visible, even if a driver stalls or a tab is hidden.
+      if(!document.hidden)remaining-=Math.min(100,Math.max(0,now-last));
+      last=now;
+      if(remaining>0)setText('countdown',Math.ceil(remaining/1000));
+    }
+    if(engine.state!=='countdown'){counter.hidden=true;return;}
+    counter.textContent='GO!';
+    engine.launch();
+    setTimeout(()=>{if(counter.textContent==='GO!')counter.hidden=true;},500);
+  }
   async function start() {
     if(starting)return;
     starting=true;
@@ -649,7 +673,7 @@
       await deadline(Promise.resolve(audio.prepareCues()),90000,'Не завершилась подготовка звука.');
       audio.mode('menu');
       lastSaved=false;hintThisRun=!hintSeen;
-      el('toast').hidden=true;engine.start();hintSeen=true;save('hintSeen',true);
+      el('toast').hidden=true;await startCountdown();hintSeen=true;save('hintSeen',true);
     } catch (error) {
       if(engine && mode!=='menu')engine.menu();
       showLoadError(error);
