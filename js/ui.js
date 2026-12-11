@@ -20,9 +20,9 @@
   }
   const characters=[
     {skin:1,name:'Грязнулька',chosen:'выбрана',description:'Знает все короткие пути Китай-города.',art:'shop-runner.webp'},
-    {skin:2,name:'Гопник',chosen:'выбран',description:'Свой в каждом дворе.',art:'shop-gopnik.webp',unlock:'gopnik',price:10000},
-    {skin:3,name:'Мэдкид',chosen:'выбран',description:'На своей волне даже в погоне.',art:'shop-madkid.webp',unlock:'madkid',price:20000},
-    {skin:4,name:'Анимешник',chosen:'выбран',description:'Спешит на следующий фестиваль.',art:'shop-anime.webp',unlock:'anime',price:30000}
+    {skin:2,name:'Гопник',chosen:'выбран',description:'Свой в каждом дворе.',art:'shop-gopnik.webp',unlock:'gopnik',price:15000},
+    {skin:3,name:'Мэдкид',chosen:'выбран',description:'На своей волне даже в погоне.',art:'shop-madkid.webp',unlock:'madkid',price:30000},
+    {skin:4,name:'Анимешник',chosen:'выбран',description:'Спешит на следующий фестиваль.',art:'shop-anime.webp',unlock:'anime',price:10000}
   ];
   const emptyWallet={coins:0,gopnik:false,madkid:false,anime:false,skin:1};
   function readWallet(){
