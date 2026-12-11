@@ -213,18 +213,47 @@
     const tabs=node('div','ranking-tabs');tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Вид рейтинга');
     const status=node('p','ranking-status');
     status.setAttribute('role','status');
+    const viewport=node('div','ranking-viewport');
     const content=node('div','ranking-content');
     content.tabIndex=0;
     content.setAttribute('role','region');
     content.setAttribute('aria-label','Результаты забегов');
-    let revision=0;
+    let revision=0, selected, incoming, outgoing;
     const sharedTab=button('Общий рейтинг','ranking-button',()=>showShared(0));
     const personalTab=button('Мои забеги','ranking-button',showPersonal);
-    tabs.append(sharedTab,personalTab);body.append(tabs,status,content);
+    tabs.append(sharedTab,personalTab);viewport.append(content);body.append(tabs,status,viewport);
+    function replaceResults(direction,...children){
+      incoming?.cancel();
+      if(content.firstChild || !direction || reducedMotion.matches){
+        outgoing?.remove();
+        outgoing=null;
+      }
+      if(direction && !reducedMotion.matches && content.animate){
+        if(content.firstChild){
+          const previous=content.cloneNode(true);
+          previous.classList.add('ranking-outgoing');
+          previous.setAttribute('aria-hidden','true');
+          previous.inert=true;
+          viewport.append(previous);
+          previous.scrollTop=content.scrollTop;
+          outgoing=previous;
+          previous.animate([{opacity:1,transform:'translateX(0)'},{opacity:0,transform:`translateX(${-14*direction}px)`}],
+            {duration:160,easing:'cubic-bezier(.4,0,.7,1)'}).onfinish=()=>previous.remove();
+        }
+        if(children.length)incoming=content.animate(
+          [{opacity:0,transform:`translateX(${14*direction}px)`},{opacity:1,transform:'translateX(0)'}],
+          {duration:220,easing:'cubic-bezier(.23,1,.32,1)'});
+      }
+      content.replaceChildren(...children);
+      content.scrollTop=0;
+    }
     function select(shared){
+      const direction=selected===undefined||selected===shared?0:shared?-1:1;
+      selected=shared;
+      tabs.dataset.selected=shared?'shared':'personal';
       sharedTab.setAttribute('aria-pressed',String(shared));
       personalTab.setAttribute('aria-pressed',String(!shared));
-      content.scrollTop=0;
+      return direction;
     }
     function emptyBoard(message){
       const empty=node('div','records-empty');
@@ -232,36 +261,36 @@
       return empty;
     }
     function showPersonal(){
-      revision++;select(false);
+      revision++;
+      const direction=select(false);
       status.textContent='Сохранено забегов: '+fmt.format(records.length);
-      if(records.length){content.replaceChildren(runsTable(records));return;}
-      content.replaceChildren(emptyBoard('Забегов пока нет'));
+      replaceResults(direction,records.length?runsTable(records):emptyBoard('Забегов пока нет'));
     }
-    function unavailable(message,offset){
+    function unavailable(message,offset,direction){
       status.textContent='Рейтинг недоступен';
       const empty=node('div','records-empty');
       empty.append(node('p','',message),button('Обновить','ranking-button',()=>showShared(offset)));
-      content.replaceChildren(empty);
+      replaceResults(direction,empty);
     }
     async function showShared(offset){
-      const request=++revision;select(true);
+      const request=++revision,direction=select(true);
       status.textContent='Загружаем рейтинг…';
-      content.replaceChildren();
+      replaceResults(direction);
       try{
         const page=await window.KGLeaderboard.load(offset,onlineResult());
         if(request!==revision||!body.isConnected)return;
         if(!page.available){
-          unavailable('Общий рейтинг появится после подключения сервера. Мои забеги доступны.',offset);
+          unavailable('Общий рейтинг появится после подключения сервера. Мои забеги доступны.',offset,direction);
           return;
         }
         const note=page.me?'Ваше место: '+fmt.format(page.me.rank)+' из '+fmt.format(page.total)
           :page.total?'Игроков: '+fmt.format(page.total):'В рейтинге пока нет результатов.';
         status.textContent=note;
         if(!page.entries.length&&!page.total){
-          content.replaceChildren(emptyBoard('Завершите забег, чтобы попасть в рейтинг.'));
+          replaceResults(direction,emptyBoard('Завершите забег, чтобы попасть в рейтинг.'));
           return;
         }
-        content.replaceChildren(runsTable(page.entries,true));
+        replaceResults(direction,runsTable(page.entries,true));
         const pagination=node('div','ranking-pages');
         const previous=button('← Назад','ranking-button',()=>showShared(page.offset-page.pageSize));
         const next=button('Далее →','ranking-button',()=>showShared(page.offset+page.pageSize));
@@ -272,7 +301,7 @@
           pagination.append(previous,range,next);content.append(pagination);
         }
       }catch{
-        if(request===revision&&body.isConnected)unavailable('Сейчас рейтинг недоступен. Результаты отправятся при следующем подключении.',offset);
+        if(request===revision&&body.isConnected)unavailable('Сейчас рейтинг недоступен. Результаты отправятся при следующем подключении.',offset,direction);
       }
     }
     openPanel('records','Рекорды',body);

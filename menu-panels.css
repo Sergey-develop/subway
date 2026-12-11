@@ -147,15 +147,24 @@
   min-height: 3em;
   margin: 0;
 }
+#panel .ranking-viewport {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+}
 #panel[data-panel="records"] .ranking-content {
+  height: 100%;
   min-height: 0;
   min-width: 0;
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }
+#panel .ranking-outgoing { position: absolute; inset: 0; pointer-events: none; }
 #panel .ranking-content:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
 #panel .ranking-tabs {
+  position: relative;
+  isolation: isolate;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
@@ -164,6 +173,16 @@
   background: #101210;
   border: 1px solid var(--line);
 }
+#panel .ranking-tabs::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 4px auto 4px 4px;
+  width: calc(50% - 6px);
+  background: var(--signal);
+  transition: transform 230ms cubic-bezier(.65,0,.35,1);
+}
+#panel .ranking-tabs[data-selected="personal"]::before { transform: translateX(calc(100% + 4px)); }
 #panel .ranking-button, #panel[data-panel="records"] .record-start {
   min-height: 44px;
   padding: 8px 12px;
@@ -173,10 +192,14 @@
   color: var(--ivory);
   font: 750 15px/1.2 var(--sans);
 }
-#panel .ranking-tabs .ranking-button { border-color: transparent; background: transparent; }
-#panel .ranking-tabs .ranking-button[aria-pressed="true"], #panel[data-panel="records"] .record-start {
+#panel .ranking-tabs .ranking-button { border-color: transparent; background: transparent; transition: color 140ms ease; }
+#panel .ranking-tabs .ranking-button[aria-pressed="true"] { color: #141612; }
+#panel[data-panel="records"] .record-start {
   background: var(--signal);
   color: #141612;
+}
+@media (prefers-reduced-motion: reduce) {
+  #panel .ranking-tabs::before, #panel .ranking-tabs .ranking-button { transition: none; }
 }
 #panel[data-panel="records"] .record-start::before { content: none; }
 #panel :is(p.ranking-status,.records-empty p) { color: var(--muted); font: 600 15px/1.45 var(--sans); }
@@ -321,5 +344,6 @@
   #veil #panel .result-buttons { grid-template-columns: 1fr 1fr; }
 }
 @media (forced-colors: active) {
-  #panel .ranking-tabs .ranking-button[aria-pressed="true"] { border-color: Highlight; }
+  #panel .ranking-tabs::before { display: none; }
+  #panel .ranking-tabs .ranking-button[aria-pressed="true"] { border-color: Highlight; color: ButtonText; }
 }
