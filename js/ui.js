@@ -582,7 +582,7 @@
     };
     addMetric('WAY Coins',fmt.format(stats.coins),'coin');
     addMetric('Дистанция',fmt.format(Math.floor(stats.distance))+' м');
-    addMetric('Личный рекорд',fmt.format(best())+' очк.');
+    addMetric('Очки за забег',fmt.format(Math.floor(stats.score))+' очк.');
     body.append(metrics,buttons('Бежать ещё',start,'В главное меню',()=>engine.menu()));
     openPanel('results','Забег окончен',body,false);
   }
