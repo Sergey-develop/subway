@@ -822,6 +822,24 @@
     }
     async function prepareCountdown() {
       drawOpeningFrame();
+      if(touchDisplay && cfg.quality!=='high'){
+        // Upload geometry just beyond the opening frustum before GO. Keep the
+        // preview out of the visible canvas and leave the simulation at zero.
+        await nextFrame();
+        const target=renderer.getRenderTarget();
+        const warmTarget=new T.WebGLRenderTarget(32,32,{depthBuffer:true});
+        const openingZ=camera.position.z;
+        try{
+          renderer.setRenderTarget(warmTarget);
+          camera.position.z=openingZ-14;
+          renderer.render(scene,camera);
+        }finally{
+          camera.position.z=openingZ;
+          camera.updateMatrixWorld(true);
+          renderer.setRenderTarget(target);
+          warmTarget.dispose();
+        }
+      }
       const gl=renderer.getContext();
       const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
       if(fence){

@@ -225,9 +225,9 @@ window.KGAudio = (() => {
     ears.x=x;ears.y=y;ears.s=s;ears.slope=slope;
     for(const sound of speechSources)placeSpeech(sound,false);
   }
-  function speak(buffer,anchor,level,attack,fade){
+  function speak(buffer,anchor,level,attack,fade,panningModel='HRTF'){
     const panner=context.createPanner(),filter=context.createBiquadFilter(),distance=context.createGain();
-    panner.panningModel='HRTF';
+    panner.panningModel=panningModel;
     panner.rolloffFactor=0;
     filter.type='lowpass';filter.Q.value=.5;
     const sound={anchor,panner,filter,level:distance};
@@ -394,7 +394,9 @@ window.KGAudio = (() => {
       if(buffer && data.speaker){
         stopResident();
         releaseCue(impactVoice);
-        impactVoice=speak(buffer,data.speaker,.96,.006,.02);
+        // The close opening shout needs stereo position, but no HRTF setup
+        // on the same frame the phone starts moving the scene.
+        impactVoice=speak(buffer,data.speaker,.96,.006,.02,name==='chaseStart'?'equalpower':'HRTF');
         lastShout=performance.now();
         duckUntil=Math.max(duckUntil,lastShout+buffer.duration*1000+120);
         volumes();
