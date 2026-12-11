@@ -516,6 +516,7 @@
     rim.position.set(6, 6, 7);
     scene.add(hemi, sun, rim);
     let lastShadow=-Infinity;
+    const touchDisplay=Boolean(global.matchMedia?.('(pointer: coarse)').matches);
     const desktopGPU=Boolean(global.matchMedia?.('(pointer: fine)').matches)
       && (global.navigator.hardwareConcurrency ?? 4)>=6
       && renderer.capabilities?.maxTextureSize>=8192;
@@ -588,6 +589,8 @@
     let grazeTime=0;
 
     let pixelRatio = 1, qualityBad = 0, qualityGood = 0, dtCarry = 0, lastFrame = 0, raf = 0;
+    const gl=renderer.getContext();
+    const pendingFrames=[];
     let width = 0, height = 0, narrow = 0;
     let underground = 0, daylight = 0;
     const reducedMotion=global.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -626,7 +629,9 @@
         lastShadow=-Infinity;sun.shadow.needsUpdate=true;
       }
       qualityBad=qualityGood=0;
-      const cap = cfg.quality === 'low' ? .95 : cfg.quality === 'high' ? 1.8 : desktopGPU ? 1.25 : .9;
+      const autoCap = touchDisplay ? .75 : desktopGPU ? 1.25 : .9;
+      const lowCap = touchDisplay ? .8 : .95;
+      const cap = cfg.quality === 'high' ? 1.8 : cfg.quality === 'low' ? lowCap : autoCap;
       pixelRatio = Math.min(global.devicePixelRatio || 1, cap);
       resize();
     }
@@ -1420,6 +1425,8 @@
     function stopFrames() {
       if (raf) global.cancelAnimationFrame(raf);
       raf = 0; lastFrame=0; dtCarry=0;
+      for(const {fence} of pendingFrames)gl.deleteSync(fence);
+      pendingFrames.length=0;
     }
     function schedule(reset) {
       if (reset) { stopFrames(); lastFrame=0; dtCarry=0; }
@@ -1430,7 +1437,7 @@
       elapsed = Math.min(elapsed, .25);
       qualityBad = elapsed > 0.025 ? qualityBad+elapsed : Math.max(0,qualityBad-elapsed*0.4);
       qualityGood = elapsed < 0.019 ? qualityGood+elapsed : 0;
-      const cap = Math.min(1.45, global.devicePixelRatio || 1, Math.sqrt(2100000 / (width * height)));
+      const cap = Math.min(touchDisplay ? .9 : 1.45, global.devicePixelRatio || 1, Math.sqrt(2100000 / (width * height)));
       if (qualityBad>.7 && pixelRatio>0.61) {
         pixelRatio = Math.min(pixelRatio, Math.max(0.6,pixelRatio-0.18));
         renderer.setPixelRatio(pixelRatio);
@@ -1455,6 +1462,15 @@
     function frame(stamp) {
       raf=0;
       if (mode !== 'running' && mode !== 'arrest') return;
+      // Avoid piling more frames onto a mobile GPU that's still processing
+      // the opening view. Poll without making the browser wait on the GPU.
+      while(pendingFrames.length){
+        const {fence,submitted}=pendingFrames[0];
+        if(stamp-submitted<150 && gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED)break;
+        gl.deleteSync(fence);
+        pendingFrames.shift();
+      }
+      if(pendingFrames.length>=2){schedule(false);return;}
       const elapsed = lastFrame ? (stamp-lastFrame)/1000 : 0;
       lastFrame=stamp;
       adaptTiming(elapsed);
@@ -1473,6 +1489,10 @@
       }
       poseScene(dt,mode==='running'?clamp(dtCarry/STEP,0,1):1);
       drawFrame();
+      if(touchDisplay && cfg.quality!=='high' && clock<8){
+        const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+        if(fence){pendingFrames.push({fence,submitted:stamp});gl.flush();}
+      }
       if (mode === 'running' || mode === 'arrest') schedule(false);
     }
     const keys = {ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right',ArrowUp:'jump',KeyW:'jump',
