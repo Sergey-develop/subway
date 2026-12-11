@@ -9,7 +9,7 @@
   const runScripts = [...sharedAssets,'assets/art/facade-data.js','assets/art/street-data.js',
     'assets/art/metro-data.js','assets/art/metro-poster-atlas.js','assets/art/entrance-data.js','assets/art/square-data.js','assets/art/station-data.js','assets/art/heritage-stone-data.js','assets/art/road-block-data.js','assets/art/street-obstacle-data.js','assets/art/street-surfaces.js','assets/art/city-masonry.js','assets/art/venues-data.js','assets/art/club-room-data.js','assets/art/landscape-data.js',
     'assets/actors/police-data.js','assets/actors/bus-data.js','assets/actors/pickup-data.js','assets/audio/dinastiya-data.js','assets/audio/short-cues.js?v=pages-audio2','assets/audio/chase-loop.js?v=pages-audio2',
-    'assets/actors/shopper-data.js','assets/actors/metro-catcher-data.js',modelSource,'js/comic-ink.js','js/sedan.js','js/actors.js?v=double-case','js/metro-catcher.js','js/shopper.js?v=retarget-street-walk','assets/actors/slider-data.js','js/runner.js?v=character-lod-v2','js/street-life.js','js/venues.js?v=club-strobes','js/office.js','js/entrance.js','js/station-square.js','assets/art/wayout-banner.js','assets/art/ticket-office-data.js','assets/art/market-shelves.js','js/market.js','js/street-reflections.js?v=soft-glints','js/world.js?v=metro-frame','js/film.js?v=clean-aura','js/traffic.js?v=clean-aura','js/run.js?v=opening-warmup'];
+    'assets/actors/shopper-data.js','assets/actors/metro-catcher-data.js',modelSource,'js/comic-ink.js','js/sedan.js','js/actors.js?v=double-case','js/metro-catcher.js','js/shopper.js?v=retarget-street-walk','assets/actors/slider-data.js','js/runner.js?v=character-lod-v2','js/street-life.js','js/venues.js?v=club-strobes','js/office.js','js/entrance.js','js/station-square.js','assets/art/wayout-banner.js','assets/art/ticket-office-data.js','assets/art/market-shelves.js','js/market.js','js/street-reflections.js?v=soft-glints','js/world.js?v=metro-frame','js/film.js?v=clean-aura','js/traffic.js?v=clean-aura','js/run.js?v=pickup-hud'];
   const defaults = {sound:true,volume:.65,quality:'auto',skin:1,density:.58,npcs:.65,events:.60};
   function read(key,fallback) {
     try { return JSON.parse(localStorage.getItem('kgrun.'+key)) ?? fallback; }
@@ -32,21 +32,29 @@
     const skin=characters.find(item=>item.skin===saved.skin&&(!item.unlock||owned[item.unlock]))?.skin??1;
     return {coins,...owned,skin};
   }
-  let wallet=readWallet(), coinsCredited=0, pendingCoins=0;
+  let wallet=readWallet(), coinsCredited=0, pendingCoins=0, walletTimer;
   function commitWallet(next){
     localStorage.setItem('kgrun.wallet',JSON.stringify(next));
     wallet=next;
     pendingCoins=0;
   }
-  function creditCoins(runTotal){
-    if(!Number.isSafeInteger(runTotal)||runTotal<=coinsCredited)return;
-    pendingCoins+=runTotal-coinsCredited;
-    coinsCredited=runTotal;
+  function flushCoins(){
+    clearTimeout(walletTimer);
+    walletTimer=undefined;
+    if(!pendingCoins)return;
     const latest=readWallet();
     try{commitWallet({...latest,coins:latest.coins+pendingCoins});}catch(error){
       console.warn('Не удалось сохранить монеты.',error);
     }
   }
+  function creditCoins(runTotal){
+    if(!Number.isSafeInteger(runTotal)||runTotal<=coinsCredited)return;
+    pendingCoins+=runTotal-coinsCredited;
+    coinsCredited=runTotal;
+    if(walletTimer===undefined)walletTimer=setTimeout(flushCoins,220);
+  }
+  window.addEventListener('pagehide',flushCoins);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)flushCoins();});
   const settings = {...defaults,...read('settings',{}),skin:wallet.skin};
   const stored = read('runs',[]);
   let records = Array.isArray(stored) ? stored.filter(x=>x && Number.isFinite(x.score)).slice(0,10) : [];
@@ -64,6 +72,7 @@
     return {type,node,time:el('time-'+type),fill:node.querySelector('.buff-track i')};
   });
   const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
+  const touchGame=window.matchMedia('(pointer: coarse)').matches;
   const hudAnimations=new WeakMap();
   let lastMultiplier=1, lastHundredMetres=0;
   function inkFeedback(node,frames,duration){
@@ -126,14 +135,16 @@
   }
   let hudArt;
   function warmHud() {
-    if(hudArt)return;
+    if(hudArt)return hudArt;
     const names=['bar','buff','hooves-word','loot','multi','pause','score','zone','zone-gates'];
-    hudArt=names.map(name=>{
+    const images=names.map(name=>{
       const image=new Image();
       image.src='assets/art/hud-'+name+'.webp';
-      image.decode().catch(()=>{});
-      return image;
+      return image.decode().catch(()=>{});
     });
+    const labels=['Стоять!','Добегался',...Object.values(buffTips)].join(' ');
+    hudArt=Promise.all([...images,document.fonts?.load('16px "Run Marker"',labels).catch(()=>{})]);
+    return hudArt;
     document.fonts?.load('16px "Run Marker"').catch(()=>{});
   }
   const menuScreens=new Map([['shop',shopScreen],['records',recordScreen],['settings',settingsScreen]]);
@@ -357,6 +368,7 @@
     showShared(0);
   }
   function shopScreen(){
+    flushCoins();
     wallet=readWallet();
     let index=wallet.skin===1&&!wallet.gopnik?1:characters.findIndex(item=>item.skin===wallet.skin);
     let preview,revision=0,swipe;
@@ -591,11 +603,13 @@
     setText('coins',fmt.format(stats.coins));
     for(const chip of buffChips){
       const remaining=stats.buffs[chip.type];
-      chip.node.hidden=remaining<=0 || !['running','paused'].includes(mode);
+      const hidden=remaining<=0 || (mode!=='running'&&mode!=='paused');
+      if(chip.node.hidden!==hidden)chip.node.hidden=hidden;
       if(!chip.node.hidden){
-        chip.time.max=stats.buffDurations[chip.type];
+        const duration=stats.buffDurations[chip.type];
+        if(chip.time.max!==duration)chip.time.max=duration;
         chip.time.value=remaining;
-        chip.fill.style.transform='scaleX('+chip.time.position+')';
+        chip.fill.style.transform='scaleX('+remaining/duration+')';
       }
     }
     const zoneLabel=stats.zone==='Китайгородская стена'?'Китай\u00adгородская стена':stats.zone;
@@ -610,6 +624,7 @@
     el('tip').hidden=mode!=='running'||!hintThisRun||stats.distance>48;
   }
   function changeState(next,stats) {
+    if(next==='menu'||next==='results')flushCoins();
     if(next==='running'&&mode!=='paused')coinsCredited=0;
     mode=next; el('stage').dataset.mode=mode; audio.mode(mode);
     if(mode==='menu'||mode==='arrest'||mode==='results')el('million-sticker').hidden=true;
@@ -634,14 +649,13 @@
     if(name==='million')el('million-sticker').hidden=false;
     if(name==='resident' && (data.text || typeof data==='string')) toast('«'+(data.text||data)+'»',Math.max(2100, audio.residentDuration(data.text||data)*1000));
     if(name==='hit') toast('Погоня близко',1200);
-    if(name==='coin'){
+    if(name==='coin'&&!touchGame){
       const icon=el('coins').previousElementSibling;
       inkFeedback(icon,[{transform:'scale(1.16) rotate(-8deg)'},{transform:'none'}],145);
     }
     const pickup=name==='energy'?'energy':name==='buff'?data.type:null;
     if(pickup && buffTips[pickup]){
-      progress(engine.stats);
-      inkFeedback(el('buff-'+pickup),[
+      if(!touchGame)inkFeedback(el('buff-'+pickup),[
         {opacity:.55,transform:'translateX(-12px) rotate(-2deg) scale(.96)'},
         {opacity:1,transform:'translateX(1px) scale(1.02)',offset:.68},
         {opacity:1,transform:'none'}
@@ -683,8 +697,7 @@
   }
   async function buildGame(){
     if(!engine){
-      warmHud();
-      await loadScripts(runScripts,n=>loadingStage('Файлы игры',.16*n));
+      await Promise.all([warmHud(),loadScripts(runScripts,n=>loadingStage('Файлы игры',.16*n))]);
       const assets=[['Полиция',window.KGActors.ready],['Персонаж',window.KGActors.runnerReady],['Прохожие',window.KGActors.shopperReady],['Метро',window.KGActors.metroReady],['Автобус',window.KGActors.busReady],['Автомобиль',window.KGSedan.ready],['Панорама',window.KGWorld.prepareSky()],['Звук',audio.prepareCues()]];
       let decoded=0;
       await Promise.all(assets.map(([name,task])=>deadline(Promise.resolve(task),90000,'Не завершилась загрузка: '+name+'.').then(()=>loadingStage('Модели и звук',.16+.14*++decoded/assets.length))));

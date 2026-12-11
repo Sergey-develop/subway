@@ -829,11 +829,19 @@
         const target=renderer.getRenderTarget();
         const warmTarget=new T.WebGLRenderTarget(32,32,{depthBuffer:true});
         const openingZ=camera.position.z;
+        const magnet=runner.getObjectByName('WornMagnet');
         try{
           renderer.setRenderTarget(warmTarget);
+          if(magnet){
+            // A held pickup uses a different geometry from the track prop.
+            runner.userData.updateBuffEffects({...stats.buffs,magnet:1},BUFF_SECONDS,clock,false,false,position);
+            renderer.render(scene,camera);
+            runner.userData.updateBuffEffects(stats.buffs,BUFF_SECONDS,clock,false,false,position);
+          }
           camera.position.z=openingZ-14;
           renderer.render(scene,camera);
         }finally{
+          if(magnet)magnet.visible=false;
           camera.position.z=openingZ;
           camera.updateMatrixWorld(true);
           renderer.setRenderTarget(target);
