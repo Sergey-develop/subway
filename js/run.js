@@ -24,6 +24,11 @@
   const BUFF_SECONDS = Object.freeze({magnet:12,hooves:16,double:14,energy:6.5});
   const BUFF_ORDER = ['magnet','double','hooves','energy'];
   const pickupTypes = ['coin',...BUFF_ORDER];
+  function canCollectPickup(lift,feet,dx,dz,sliding,hoofJump){
+    return dx<.78 && Math.abs(dz)<.73 &&
+      (hoofJump || lift>=feet-.1) &&
+      lift<=feet+(sliding?1.05:BODY_H+.12);
+  }
   const COIN_SPACING = 3.2;
   const clamp = (x, low, high) => Math.min(high, Math.max(low, x));
   const between = (x, a, b) => x >= a && x <= b;
@@ -579,7 +584,7 @@
     let stride=0,renderDistance=COURSE_START;
     let poseFrame=-1, poseAction='', poseTime=0, poseAmount=0;
     const previousStep={distance:0,x:0,y:0,time:0,stride:0};
-    let launchSpeed=JUMP_SPEED, trafficFall=false, fallSide=1, deckSupport=null, carSlow=0;
+    let launchSpeed=JUMP_SPEED, hoofJump=false, trafficFall=false, fallSide=1, deckSupport=null, carSlow=0;
     let grazeTime=0;
 
     let pixelRatio = 1, qualityBad = 0, qualityGood = 0, dtCarry = 0, lastFrame = 0, raf = 0;
@@ -779,7 +784,7 @@
       combo = cameraHit = caughtTime = cameraX = lastStats = actionBuffer = 0;
       arrestCatcher=null;
       speedFov=speedEffect=energyBoost=landingSpeed=landingDepth=0;landingAt=-Infinity;
-      launchSpeed=JUMP_SPEED;trafficFall=false;deckSupport=null;carSlow=grazeTime=0;traffic.reset();
+      launchSpeed=JUMP_SPEED;hoofJump=false;trafficFall=false;deckSupport=null;carSlow=grazeTime=0;traffic.reset();
       chaseDepth = mix(3.35,2.50,narrow); underground = worldModule.underground?.(position)??1;
       for(const path of pursuitPaths)Object.assign(path,{bus:null,lift:0,fall:0});
       lane = 1;
@@ -857,8 +862,8 @@
     }
     function jump() {
       slide = 0;
-      const boosted=stats.buffs.hooves>0&&!worldModule.onEntryStairs?.(position);
-      launchSpeed=boosted?HOOF_JUMP_SPEED:JUMP_SPEED;
+      hoofJump=stats.buffs.hooves>0&&!worldModule.onEntryStairs?.(position);
+      launchSpeed=hoofJump?HOOF_JUMP_SPEED:JUMP_SPEED;
       vy = launchSpeed;
       grounded = false;
       deckSupport = null;
@@ -1004,7 +1009,7 @@
       }
       if (grounded || py <= surface+(nextDeck&&vy<=0?.11:0)) {
         if(!grounded && vy < -4)comic.start('land',clock);
-        grounded = true; py = surface; vy = 0;
+        grounded = true; hoofJump=false; py = surface; vy = 0;
         if(nextDeck?.type==='car'||nextDeck?.type==='bus')nextDeck.topContact=true;
       }
       deckSupport=grounded?nextDeck:null;
@@ -1045,7 +1050,7 @@
         const dz = position - s, dx = Math.abs(px - x);
         const feet = py - ground(s,x);
         if (pickup(e)) {
-          if (dx < 0.78 && Math.abs(dz) < 0.73 && e.lift >= feet-0.1 && e.lift <= feet + (slide > 0 ? 1.05 : BODY_H+0.12)) accept(e);
+          if(canCollectPickup(e.lift,feet,dx,dz,slide>0,hoofJump))accept(e);
           continue;
         }
         const shape = shapes[e.type];
@@ -1505,6 +1510,6 @@
   }
   global.KGRun = {create,busDeck};
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports={makeRoute,nextRow,coinTooClose,npcMotion,deckAt,blocked,shapes,LANES,defaults,busDeck,create};
+    module.exports={makeRoute,nextRow,coinTooClose,npcMotion,deckAt,blocked,canCollectPickup,shapes,LANES,defaults,busDeck,create};
   }
 })(typeof window !== 'undefined' ? window : globalThis);
