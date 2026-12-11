@@ -589,8 +589,7 @@
     let grazeTime=0;
 
     let pixelRatio = 1, qualityBad = 0, qualityGood = 0, dtCarry = 0, lastFrame = 0, raf = 0;
-    const gl=renderer.getContext();
-    const pendingFrames=[];
+    let mobilePacing=false, slowFrames=0, nextDraw=0, drawElapsed=0;
     let width = 0, height = 0, narrow = 0;
     let underground = 0, daylight = 0;
     const reducedMotion=global.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -784,6 +783,7 @@
       }
     }
     function start(seed, countdown=false) {
+      mobilePacing=false;slowFrames=0;
       while (live.length) recycle(live.length-1);
       route = makeRoute(Number.isFinite(seed) ? seed : (Math.random() * 4294967296) >>> 0);
       position=COURSE_START;
@@ -1422,8 +1422,7 @@
     function stopFrames() {
       if (raf) global.cancelAnimationFrame(raf);
       raf = 0; lastFrame=0; dtCarry=0;
-      for(const {fence} of pendingFrames)gl.deleteSync(fence);
-      pendingFrames.length=0;
+      nextDraw=0;drawElapsed=0;
     }
     function schedule(reset) {
       if (reset) { stopFrames(); lastFrame=0; dtCarry=0; }
@@ -1439,7 +1438,7 @@
         pixelRatio = Math.min(pixelRatio, Math.max(0.6,pixelRatio-0.18));
         renderer.setPixelRatio(pixelRatio);
         qualityBad=qualityGood=0;
-      } else if (qualityGood>12 && pixelRatio<cap) {
+      } else if (!mobilePacing && qualityGood>12 && pixelRatio<cap) {
         pixelRatio=Math.min(cap,pixelRatio+0.12);
         renderer.setPixelRatio(pixelRatio);
         qualityBad=qualityGood=0;
@@ -1454,20 +1453,18 @@
     function frame(stamp) {
       raf=0;
       if (mode !== 'running' && mode !== 'arrest') return;
-      // Avoid piling more frames onto a mobile GPU that's still processing
-      // the opening view. Poll without making the browser wait on the GPU.
-      while(pendingFrames.length){
-        const {fence,submitted}=pendingFrames[0];
-        if(stamp-submitted<150 && gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED)break;
-        gl.deleteSync(fence);
-        pendingFrames.shift();
-      }
-      if(pendingFrames.length>=2){schedule(false);return;}
       const elapsed = lastFrame ? (stamp-lastFrame)/1000 : 0;
       lastFrame=stamp;
       adaptTiming(elapsed);
       // A stalled frame must not trigger a second stall by simulating 22 ticks at once.
       const dt = clamp(elapsed,0,6*STEP);
+      drawElapsed+=dt;
+      const mobileBudget=touchDisplay && cfg.quality!=='high';
+      if(mobileBudget && !mobilePacing){
+        const late=elapsed>.025 && elapsed<.15;
+        slowFrames=late?slowFrames+elapsed:Math.max(0,slowFrames-elapsed*.6);
+        mobilePacing=slowFrames>.4;
+      }
       if (mode === 'running') {
         dtCarry += dt;
         while (dtCarry >= STEP && mode === 'running') { simulate(STEP); dtCarry -= STEP; }
@@ -1479,11 +1476,14 @@
           poseScene(dt); drawFrame(); change('results'); return;
         }
       }
-      poseScene(dt,mode==='running'?clamp(dtCarry/STEP,0,1):1);
-      drawFrame();
-      if(touchDisplay && cfg.quality!=='high' && clock<8){
-        const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
-        if(fence){pendingFrames.push({fence,submitted:stamp});gl.flush();}
+      // Only presentation is paced. Input, collisions and scoring still
+      // advance on each simulation tick, including between drawn frames.
+      const interval=mobileBudget ? 1000/(mobilePacing ? 30 : 60) : 0;
+      if(stamp+2>=nextDraw){
+        poseScene(Math.min(drawElapsed,.10),mode==='running'?clamp(dtCarry/STEP,0,1):1);
+        drawFrame();
+        drawElapsed=0;
+        nextDraw=Math.max(nextDraw+interval,stamp+interval*.5);
       }
       if (mode === 'running' || mode === 'arrest') schedule(false);
     }
@@ -1522,7 +1522,7 @@
     setSettings(cfg);
     return {start,prepareCountdown,launch,pause,resume,menu,setSettings,action,prepare,get state(){return mode;},get stats(){return {...stats};},
       get performance(){const perf=film?.stats||renderer.info.render;return {drawCalls:perf.calls+city.reflections.stats.calls, triangles:perf.triangles+city.reflections.stats.triangles,
-        active:live.length, pooled:[...free.values()].reduce((n,b)=>n+b.length,0), pixelRatio};}};
+        active:live.length, pooled:[...free.values()].reduce((n,b)=>n+b.length,0), pixelRatio, mobilePacing};}};
   }
   global.KGRun = {create,busDeck};
   if (typeof module !== 'undefined' && module.exports) {
