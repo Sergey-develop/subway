@@ -8,6 +8,7 @@
   const runDistance=coursePosition=>Math.max(0,coursePosition-COURSE_START);
   const START_SPEED = 9.3;
   const MAX_SPEED = 28;
+  const ENERGY_SPEED_GAIN = .30;
   function speedAt(coursePosition) {
     return MAX_SPEED-(MAX_SPEED-START_SPEED)*Math.exp(-runDistance(coursePosition)/510);
   }
@@ -21,8 +22,9 @@
   const carRoofProfile=[[-2.15,.72],[-1.60,.79],[-1.25,1.02],[-.83,1.32],[-.49,1.45],
     [-.10,1.46],[.40,1.46],[.76,1.41],[1.00,1.34],[1.24,1.16],[1.48,.93],[2.15,.84]];
   const BUFF_SECONDS = Object.freeze({magnet:12,hooves:16,double:14,energy:6.5});
-  const BUFF_ORDER = ['magnet','double','hooves'];
-  const pickupTypes = ['coin','energy',...BUFF_ORDER];
+  const BUFF_ORDER = ['magnet','double','hooves','energy'];
+  const pickupTypes = ['coin',...BUFF_ORDER];
+  const COIN_SPACING = 3.2;
   const clamp = (x, low, high) => Math.min(high, Math.max(low, x));
   const between = (x, a, b) => x >= a && x <= b;
   const mix = (a, b, t) => a + (b - a) * t;
@@ -71,6 +73,17 @@
   const streetProps = ['fence','block','dome','bin','planter','bollard','chain','bench','car','bar'];
   const parkProps = ['bench','planter','fence','dome','chain','bar'];
   const wallProps = ['block','fence','dome','bollard','chain','bar'];
+
+  function coinTooClose(coin, existing, roadLine) {
+    const x = roadLine(coin.s) + (coin.x ?? LANES[coin.lane]);
+    return existing.some(other => {
+      if(other.type !== 'coin') return false;
+      const forward = other.s - coin.s;
+      if(Math.abs(forward) >= COIN_SPACING) return false;
+      const sideways = roadLine(other.s) + (other.x ?? LANES[other.lane]) - x;
+      return forward*forward + sideways*sideways < COIN_SPACING*COIN_SPACING;
+    });
+  }
 
   function randomFrom(seed) {
     let value = seed >>> 0;
@@ -290,13 +303,12 @@
     // A second trail over a low obstacle rewards a deliberate jump.
     const low=objects.find(e=>['dome','chain','bench','block','fence','planter'].includes(e.type));
     if(n>0 && low && !rooftop && !touchesFlight(low.s,9) && rnd()<.52) {
-      add('energy',low.lane,low.s,{lift:2.1});
+      add('coin',low.lane,low.s,{lift:2.1});
       if(pattern==='gate')pattern='vault';
     }
     const start=Math.max(route.end+1,s-(n===0?10:15.5));
     const tail=Math.max(s+2,end-.5);
     const count=Math.max(2,Math.min(4,Math.ceil((tail-start)/8)+1));
-    const energy=n%4===0 || rnd()<.25;
     for(let i=0;i<count;i++){
       const at=mix(start,tail,i/(count-1));
       if(pattern==='inspector'||(traffic&&period&&traffic.inSmoke(at,period)))continue;
@@ -305,7 +317,7 @@
       // carriageway above the portal and the central pedestrian handrail.
       if(onEntryStairs && (onEntryStairs(at-8)||onEntryStairs(at+8)) && i!==count-1)continue;
       const t=smooth(clamp((at-start)/Math.max(1,front-start-2),0,1));
-      let type=i===count-1 && energy?'energy':'coin';
+      let type='coin';
       if(i===count-1 && at>=route.nextBuff){
         type=BUFF_ORDER[route.buffIndex++%BUFF_ORDER.length];
         route.nextBuff=at+Math.max(54,speedAt(at)*4.1);
@@ -384,11 +396,12 @@
   }
 
   function makeSpeedStreaks(T) {
-    // Six hand-spaced groups follow the camera's vanishing point. Each pair is
+    // Each group follows the camera's vanishing point. Each pair is
     // a long downstroke and a shorter flick with a different taper and ink.
     const groups=[
       [-1,-.83,.08,.28], [1,-.53,.61,.22], [-1,-.20,.77,.17],
-      [1,.60,.34,.19], [-1,.49,.43,.15], [1,-.95,.94,.27]
+      [1,.60,.34,.28], [-1,.49,.43,.25], [1,-.95,.94,.36],
+      [-1,.87,.58,.31], [1,.93,.01,.32], [-1,-.57,.26,.36], [1,.04,.48,.27]
     ];
     const corners=[], streams=[], indices=[];
     for(const [side,height,phase,length] of groups){
@@ -417,12 +430,12 @@
         uniform float elapsed,strength,aspect,daylight,horizon,steer;
         varying float opacity,across,colour,companion;
         void main(){
-          float p=fract(elapsed*(.52+stream.y*.22)+stream.y);
+          float p=fract(elapsed*(.65+stream.y*.40)+stream.y);
           float u=position.y,side=position.z,small=stream.w;
           vec2 dir=vec2(side,stream.x-horizon);
           vec2 normal=normalize(vec2(-dir.y,dir.x*aspect))/vec2(aspect,1.);
-          float radius=mix(.53,.87,p*p)+small*.063;
-          float len=stream.z*mix(.8,1.15,p)*mix(1.,.51,small);
+          float radius=mix(.52,.96,p*p)+small*.063;
+          float len=stream.z*mix(.72,1.28,p)*mix(1.,.51,small);
           vec2 screen=vec2(0.,horizon)+dir*(radius+u*len);
           float sweep=sin(u*3.14159)*(.008+.005*stream.y)*side;
           float width=sin(pow(u,.79)*3.14159)*mix(.0072,.0038,small);
@@ -443,7 +456,7 @@
           vec3 painted=mix(vec3(.054,.025,.104),pigment,smoothstep(-.46,-.20,across));
           vec3 tint=mix(vec3(.65,.53,.61),painted,daylight);
           float edge=1.-smoothstep(.77,1.,abs(across));
-          gl_FragColor=vec4(tint,opacity*edge*mix(.36,.93,daylight));
+          gl_FragColor=vec4(tint,opacity*edge*mix(.66,.93,daylight));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`
@@ -471,7 +484,7 @@
     const cameraGround=worldModule.cameraGround || ground;
     const roadLine=worldModule.roadLine||(()=>0),roadSlope=worldModule.roadSlope||(()=>0);
     const zoneAt = d => worldModule.zone(d);
-    const renderer = new T.WebGLRenderer({canvas, antialias: cfg.quality !== 'low', alpha: false, powerPreference: 'high-performance'});
+    const renderer = new T.WebGLRenderer({canvas, antialias: !global.KGFilm && cfg.quality !== 'low', alpha: false, powerPreference: 'high-performance'});
     if ('outputColorSpace' in renderer) renderer.outputColorSpace = T.SRGBColorSpace;
     renderer.toneMapping = T.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.0;
@@ -483,9 +496,9 @@
     const skyLight=new T.Color(0xb9a4e3), hallLight=new T.Color(0xa8adc7);
     const roomSky=new T.Color(0xe4ccb8),roomBounce=new T.Color(0x9c8177),roomFog=new T.Color(0x6b575b);
     const bounce=new T.Color(0x846382), hallBounce=new T.Color(0x72657c);
-    const dayFog=new T.Color(0xacd8e6), daySky=new T.Color(0x9ed6ec);
-    const dayFill=new T.Color(0xd7edff), dayBounce=new T.Color(0xe5c4a4);
-    const daySun=new T.Color(0xffdfaa), dayRim=new T.Color(0xb0dbff);
+    const streetFog=new T.Color(0x9a95c9), streetSky=new T.Color(0x8e94cf);
+    const duskFill=new T.Color(0xb1bce7), duskBounce=new T.Color(0xa79ca2);
+    const duskSun=new T.Color(0xffc19b), duskRim=new T.Color(0xa8c1ff);
     const streetSun=new T.Color(0xffad8b), hallSun=new T.Color(0xbccae4);
     const streetRim=new T.Color(0xc8b7ef), hallRim=new T.Color(0xcac7ed);
     scene.background = sunsetSky.clone();
@@ -509,11 +522,12 @@
       sun.shadow.bias=-.00035;sun.shadow.normalBias=.036;sun.shadow.autoUpdate=false;
     }
     const fixtureSlots=[[],[],[],[]];
+    const clubLeftTint=new T.Color(0x87caff),clubRightTint=new T.Color(0xffdec6);
     for(const fixture of global.KGClubLighting.fixtures)fixtureSlots[fixture.slot].push(fixture);
     const stationLights=T.PointLight?fixtureSlots.map((fixtures,i)=>{
       const side=i%2===0?-1:1;
       const light=new T.PointLight(side<0?0xffcb9b:0xb9d7ff,0,14,2);
-      light.visible=i<2;scene.add(light);
+      light.visible=true;scene.add(light);
       return {light,side,fixtures,roomOnly:i>=2};
     }):[];
 
@@ -528,20 +542,6 @@
     const group = new T.Group();
     const live = [], free = new Map(), runners = new Map();
     scene.add(group);
-    // One instanced draw grounds moving people and props without a shadow-map pass.
-    let shadows, shadowTransform, shadowCount = 0;
-    if (actors.shadow) {
-      const source = new T.Group();
-      actors.shadow(source,1,1);
-      const plane = source.children[0];
-      shadows = new T.InstancedMesh(plane.geometry,plane.material,128);
-      shadows.frustumCulled = false;
-      shadows.renderOrder = 1;
-      shadows.instanceMatrix.setUsage(T.DynamicDrawUsage);
-      shadowTransform = new T.Object3D();
-      shadowTransform.rotation.order = 'ZXY';
-      scene.add(shadows);
-    }
     let pickupLights, lightTransform, lightCount = 0;
     if (T.CanvasTexture) {
       const cv = document.createElement('canvas');
@@ -574,8 +574,9 @@
     let runner, mode = 'menu', stats, route, position, lane, px, py, vy, grounded, slide, clock;
     let scoreFloat, combo, heat, invincible, cameraHit, caughtTime, million,arrestCatcher;
     let supportY, cameraBase, cameraX, chaseDepth, lastZone, lastStats, actionBuffer;
-    let speedFov=0, landingSpeed=0, landingDepth=0, landingAt=-Infinity;
-    let stride=0,renderDistance=0;
+    let cameraLensY=null;
+    let speedFov=0, speedEffect=0, energyBoost=0, landingSpeed=0, landingDepth=0, landingAt=-Infinity;
+    let stride=0,renderDistance=COURSE_START;
     let poseFrame=-1, poseAction='', poseTime=0, poseAmount=0;
     const previousStep={distance:0,x:0,y:0,time:0,stride:0};
     let launchSpeed=JUMP_SPEED, trafficFall=false, fallSide=1, deckSupport=null, carSlow=0;
@@ -591,7 +592,7 @@
 
     function emptyStats() {
       const zone = zoneAt(COURSE_START);
-      return {score:0, distance:0, coins:0, energy:0, buffs:{magnet:0,hooves:0,double:0,energy:0}, buffDurations:BUFF_SECONDS, multiplier:1, zone:zone.name, zoneId:zone.id,
+      return {score:0, distance:0, coins:0, buffs:{magnet:0,hooves:0,double:0,energy:0}, buffDurations:BUFF_SECONDS, multiplier:1, zone:zone.name, zoneId:zone.id,
         speed:0, clubGain:0, heat:0};
     }
     stats = emptyStats();
@@ -612,26 +613,27 @@
       graphicsConfigured=true;
       const autoEconomy = cfg.quality === 'auto';
       film?.setQuality(autoEconomy ? 'low' : cfg.quality);
+      city.reflections.setQuality(cfg.quality);
       if(renderer.shadowMap&&sun.shadow){
         renderer.shadowMap.enabled=cfg.quality==='high'||(autoEconomy&&autoShadows);sun.castShadow=renderer.shadowMap.enabled;
         lastShadow=-Infinity;sun.shadow.needsUpdate=true;
       }
       const cap = cfg.quality === 'low' ? .95 : cfg.quality === 'high' ? 1.8 : 1.45;
       pixelRatio = Math.min(global.devicePixelRatio || 1, cap);
-      renderer.setPixelRatio(pixelRatio);
       resize();
     }
     function resize() {
       if(preparing){resizePending=true;return;}
       const w = Math.max(1, canvas.clientWidth || global.innerWidth);
       const h = Math.max(1, canvas.clientHeight || global.innerHeight);
-      width = w; height = h;
       if (cfg.quality !== 'high') {
         const budget = Math.sqrt((cfg.quality==='low'?1100000:2100000) / (w * h));
         pixelRatio = Math.min(pixelRatio, budget);
-        renderer.setPixelRatio(pixelRatio);
       }
-      renderer.setSize(w,h,false);
+      if(width!==w||height!==h||renderer.getPixelRatio()!==pixelRatio){
+        renderer.setDrawingBufferSize(w,h,pixelRatio);
+        width=w;height=h;
+      }
       camera.aspect = w/h;
       narrow = 1 - clamp((w/h-0.60)/0.70,0,1);
       camera.fov = 56+2*narrow;
@@ -654,6 +656,8 @@
       return actors.obstacle(e.type,busDeck);
     }
     function spawn(e) {
+      // Check the whole active course window, including coins from earlier rows.
+      if(e.type==='coin'&&coinTooClose(e,live,roadLine))return;
       e.key = crowdMember(e) ? e.type + '-' + (e.variant % 3) : e.type;
       const mesh = free.get(e.key)?.pop() || modelFor(e);
       e.mesh = mesh;
@@ -686,40 +690,30 @@
       runner.rotation.set(0,0,0);
     }
     let preparedQuality, preparing, deferredSettings, resizePending=false, graphicsConfigured=false;
-    const prepareKey=()=>[cfg.quality,cfg.skin,cfg.quality==='high'?[width,height,pixelRatio].join('x'):''].join('/');
-    const nextFrame=()=>new Promise(resolve=>setTimeout(resolve,0));
+    const prepareKey=()=>cfg.quality+'/'+cfg.skin;
+    const nextFrame=()=>callbacks.onPrepareYield?.()??new Promise(resolve=>setTimeout(resolve,0));
     function waitFor(promise,limit,message){
       let timer;
       return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),limit);})]).finally(()=>clearTimeout(timer));
     }
     async function prepareRoute(onProgress){
-      const batches=[],types=[...new Set([...Object.keys(shapes),'ramp',...pickupTypes])];
-      await city.prepare(async(roots,frac)=>{
-        if(roots.length)batches.push([...roots]);
-        onProgress(.17*frac,'Жители и карта');await nextFrame();
-      });
-      // Static clones share geometry and material, skinned characters own their bone texture.
-      // A 110 m look-ahead plus trailing objects can contain several rows of the same kind.
-      const reserves={coin:50,energy:22,hooves:4,double:4,magnet:4,passenger:12,metro:3,
-        bus:7,ramp:7,vending:5,soundCase:1,clubTable:2,serviceCart:20,wetFloor:20,scissorGate:16,deliveryTrolley:18};
-      for(const [i,type] of types.entries()){
-        const crowd=crowdMember({type}),sample=[];
-        for(const variant of crowd?[0,1,2]:[0]){
-          const key=crowd?type+'-'+variant:type;
-          if(!free.has(key))free.set(key,[]);
-          const stock=free.get(key),active=live.filter(e=>e.key===key).length;
-          while(stock.length+active<(reserves[type]??14))stock.push(modelFor({type,variant}));
-          if(crowd)sample.push(...stock);
-          else if(stock.length)sample.push(stock[0]);
-        }
-        if(sample.length)batches.push(sample);
-        onProgress(.17+.16*(i+1)/types.length,'Предметы и персонажи');
-        if(i%3===0)await nextFrame();
-      }
+      onProgress(0,'Подготовка персонажа');
+      await waitFor(actors.prepareRunner(cfg.skin),90000,'Не завершилась загрузка персонажа.');
       pickRunner();
       if(pickupLights&&!pickupLights.instanceColor)pickupLights.setColorAt(0,pickupColors.coin);
-      batches.push([runner,...cops,shadows,pickupLights,traffic.root,speedStreaks,comic.sprite, ...live.map(e=>e.mesh)].filter(Boolean));
-      // Newly constructed props, skin variants and material callbacks also schedule image requests.
+      const samples=new T.Group();
+      // Build expensive prop templates once. Additional copies share their buffers
+      // and enter the pool only when the generator actually needs that object.
+      const types=[...new Set([...Object.keys(shapes),'ramp',...pickupTypes])];
+      let slice=performance.now();
+      for(const [i,type] of types.entries()){
+        const key=crowdMember({type})?type+'-0':type;
+        if(!free.has(key))free.set(key,[modelFor({type,variant:0})]);
+        const sample=free.get(key)[0];
+        if(sample)samples.add(sample);
+        onProgress(.38*(i+1)/types.length,'Предметы и персонажи');
+        if(performance.now()-slice>=12){await nextFrame();slice=performance.now();}
+      }
       const mgr=T.DefaultLoadingManager,prev=mgr.onLoad;
       let settle;
       try{
@@ -728,93 +722,17 @@
           mgr.itemStart('runner-preload-barrier');mgr.itemEnd('runner-preload-barrier');
         }),90000,'Не завершилась загрузка текстур.');
       }finally{if(mgr.onLoad===settle)mgr.onLoad=prev;}
-      onProgress(.34,'Текстуры');
-      const staging=new T.Scene(),bundle=new T.Group(),probe=camera.clone(),gl=renderer.getContext();
-      staging.fog=scene.fog;staging.add(bundle);
-      probe.position.set(0,10000,0);probe.lookAt(0,10001,-1);probe.updateMatrixWorld();bundle.position.y=20000;
-      const target=film?.sceneTarget()||null,oldTarget=renderer.getRenderTarget(),viewport=renderer.getViewport(new T.Vector4());
-      const lights=scene.children.filter(n=>n.isLight);
-      const lightState=stationLights.map(({light})=>light.visible);
-      const shadowEnabled=renderer.shadowMap?.enabled===true;
-      const representatives=new T.Group(),seen=new Set(),textures=new Set();
-      function indexPart(node){
-        if(!node.isMesh&&!node.isSprite&&!node.isPoints&&!node.isLine)return;
-        const materials=Array.isArray(node.material)?node.material:[node.material];
-        for(const mat of materials){
-          if(!mat)continue;
-          for(const asset of Object.values(mat))if(asset?.isTexture)textures.add(asset);
-          if(mat.uniforms)for(const u of Object.values(mat.uniforms))if(u?.value?.isTexture)textures.add(u.value);
-        }
-        const g=node.geometry,attrs=g?.attributes||{};
-        const key=[materials.map(m=>m?.id).join(','),node.type,Boolean(node.isInstancedMesh),Boolean(node.instanceColor),Boolean(node.isSkinnedMesh),Object.keys(attrs).sort().join(','),Object.keys(g?.morphAttributes||{}).join(','),Array.isArray(node.material)].join('/');
-        if(seen.has(key))return;seen.add(key);
-        // compile() only needs the original mesh/material flags, not another recursive rig.
-        const copy=node.clone(false);copy.visible=true;copy.frustumCulled=false;representatives.add(copy);
-      }
-      async function submit(roots){
-        const parents=roots.map(n=>n.parent),changed=[];
-        bundle.add(...roots);
-        bundle.traverse(node=>{
-          if(!node.visible||node.frustumCulled||(node.isLOD&&node.autoUpdate)){
-            changed.push([node,node.visible,node.frustumCulled,node.autoUpdate]);
-            node.visible=true;node.frustumCulled=false;if(node.isLOD)node.autoUpdate=false;
-          }
-        });
-        try{
-          if(gl.isContextLost())throw new Error('Потерян контекст WebGL.');
-          if(sun.castShadow)sun.shadow.needsUpdate=true;
-          renderer.render(staging,probe);
-        }finally{
-          for(const [node,vis,cull,auto] of changed){node.visible=vis;node.frustumCulled=cull;if(node.isLOD)node.autoUpdate=auto;}
-          bundle.clear();
-          for(let i=0;i<roots.length;i++)if(parents[i])parents[i].add(roots[i]);
-        }
-      }
+      onProgress(.55,'Графика стартового участка');
+      await nextFrame();
+      const oldTarget=renderer.getRenderTarget();
       try{
-        for(const batch of batches)for(const root of batch)root.traverse(indexPart);
-        staging.add(...lights);renderer.setRenderTarget(target);renderer.setViewport(0,0,2,2);
-        const maps=[...textures];
-        for(let i=0;i<maps.length;i++){
-          if(maps[i].image&&!maps[i].isRenderTargetTexture)renderer.initTexture(maps[i]);
-          if(i%24===23){onProgress(.34+.10*(i+1)/maps.length,'Текстуры');await nextFrame();}
-        }
-        // Point-light count and the automatic shadow downgrade both change program defines.
-        const modes=cfg.quality==='low'?[[2,false]]:[[2,shadowEnabled],[4,shadowEnabled]];
-        if(cfg.quality==='auto'&&shadowEnabled)modes.push([2,false],[4,false]);
-        for(const [i,[count,cast]] of modes.entries()){
-          stationLights.forEach(({light},index)=>{light.visible=index<count;});
-          sun.castShadow=cast;renderer.shadowMap.enabled=cast;
-          if(gl.isContextLost())throw new Error('Потерян контекст WebGL.');
-          await waitFor(renderer.compileAsync(representatives,probe,staging),90000,'Видеодрайвер не завершил подготовку шейдеров.');
-          onProgress(.44+.19*(i+1)/modes.length,'Шейдеры');await nextFrame();
-        }
-        sun.castShadow=shadowEnabled;renderer.shadowMap.enabled=shadowEnabled;
-        stationLights.forEach(({light},index)=>{light.visible=index<2;});
-        for(const [i,batch] of batches.entries()){
-          await submit(batch);
-          onProgress(.63+.32*(i+1)/batches.length,'Загрузка в видеопамять');await nextFrame();
-        }
+        if(renderer.getContext().isContextLost())throw new Error('Потерян контекст WebGL.');
+        renderer.setRenderTarget(film?.sceneTarget()||null);
+        scene.add(samples);
+        await waitFor(renderer.compileAsync(scene,camera),90000,'Видеодрайвер не завершил подготовку шейдеров.');
       }finally{
-        stationLights.forEach(({light},i)=>{light.visible=lightState[i];});
-        sun.castShadow=shadowEnabled;renderer.shadowMap.enabled=shadowEnabled;
-        scene.add(...lights);renderer.setRenderTarget(oldTarget);renderer.setViewport(viewport);
-        representatives.clear();
-      }
-      traffic.primeSmoke(renderer,scene,camera,film);
-      onProgress(.97,'Последний проход');
-      if(gl.fenceSync){
-        const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
-        if(!fence)throw new Error('Потерян контекст WebGL.');
-        gl.flush();
-        try{
-          const end=performance.now()+90000;
-          let state;
-          while((state=gl.clientWaitSync(fence,0,0))===gl.TIMEOUT_EXPIRED){
-            if(gl.isContextLost()||performance.now()>end)throw new Error('Видеодрайвер не ответил при загрузке.');
-            await new Promise(resolve=>setTimeout(resolve,16));
-          }
-          if(state===gl.WAIT_FAILED)throw new Error('Не удалось завершить подготовку видеопамяти.');
-        }finally{gl.deleteSync(fence);}
+        samples.removeFromParent();samples.clear();
+        renderer.setRenderTarget(oldTarget);
       }
       onProgress(1,'Готово');
     }
@@ -841,12 +759,13 @@
       px = vy = slide = clock = scoreFloat = heat = invincible = 0;
       combo = cameraHit = caughtTime = cameraX = lastStats = actionBuffer = 0;
       arrestCatcher=null;
-      speedFov=landingSpeed=landingDepth=0;landingAt=-Infinity;
+      speedFov=speedEffect=energyBoost=landingSpeed=landingDepth=0;landingAt=-Infinity;
       launchSpeed=JUMP_SPEED;trafficFall=false;deckSupport=null;carSlow=grazeTime=0;traffic.reset();
       chaseDepth = mix(3.35,2.50,narrow); underground = worldModule.underground?.(position)??1;
       for(const path of pursuitPaths)Object.assign(path,{bus:null,lift:0,fall:0});
       lane = 1;
       py = supportY = cameraBase = ground(position,0);
+      cameraLensY=null;
       stride=0;
       rememberPose();
       lastZone = zoneAt(position).id;
@@ -947,7 +866,7 @@
     function stumble(type) {
       heat = 1;
       invincible = 1.25;
-      combo = stats.buffs.energy = 0;
+      combo = 0;
       cameraHit = 0.58;
       comic.start('hit',clock);
       emit('hit',{type});
@@ -978,11 +897,15 @@
         emit('buff',{type:e.type});
         return;
       }
+      if(e.type==='energy'){
+        stats.buffs.energy=BUFF_SECONDS.energy;
+        emit('energy',{x:e.mesh.position.x,y:e.mesh.position.y});
+        return;
+      }
       combo++;
-      if (e.type === 'energy') {stats.energy++;stats.buffs.energy=BUFF_SECONDS.energy;}
-      else stats.coins+=stats.buffs.double>0?2:1;
-      scoreFloat += (e.type === 'energy' ? 160 : 45) * stats.multiplier;
-      emit(e.type,{count:e.type==='coin'?stats.coins:stats.energy,x:e.mesh.position.x,y:e.mesh.position.y});
+      stats.coins+=stats.buffs.double>0?2:1;
+      scoreFloat+=45*stats.multiplier;
+      emit('coin',{count:stats.coins,x:e.mesh.position.x,y:e.mesh.position.y});
     }
     function rememberPose() {
       previousStep.distance=position;previousStep.x=px;previousStep.y=py;
@@ -992,7 +915,10 @@
       if (mode !== 'running') return;
       rememberPose();
       clock += dt;
-      const targetSpeed=speedAt(position);
+      const boostTarget=smooth(clamp(stats.buffs.energy/.55,0,1));
+      energyBoost=approach(energyBoost,boostTarget,10,dt);
+      if(boostTarget===0 && energyBoost<.001)energyBoost=0;
+      const targetSpeed=speedAt(position)*(1+ENERGY_SPEED_GAIN*energyBoost);
       const onCar=grounded&&deckSupport?.type==='car';
       carSlow=approach(carSlow,onCar?1:0,onCar?16:4,dt);
       grazeTime=Math.max(0,grazeTime-dt);
@@ -1051,7 +977,7 @@
         return;
       }
       if (grounded && actionBuffer > 0) jump();
-      stats.multiplier = (Math.min(5,1 + Math.floor(combo/12)) + (stats.buffs.energy>0 ? 1 : 0))*(stats.buffs.double>0?2:1);
+      stats.multiplier = Math.min(5,1 + Math.floor(combo/12))*(stats.buffs.double>0?2:1);
       stats.heat = heat;
       scoreFloat += (position-prev) * 50 * stats.multiplier;
 
@@ -1177,8 +1103,8 @@
       const targetDark=Math.max(stationDark,.84*room);
       underground = approach(underground,targetDark,3.5,dt);
       daylight=(1-room)*(1-stationDark)*(1-underground);
-      renderer.toneMappingExposure=1+.16*daylight;
-      callbacks.onListen?.(origin+px,py+(slide>0?.83:1.60),position,0,room);
+      renderer.toneMappingExposure=1+.20*daylight;
+      callbacks.onListen?.(origin+px,py+(slide>0?.83:1.60),position,0,room,stats.clubGain);
       city.update(position,dt,clock);
       traffic.pose(position,clock,alpha);
       let soundingBus=null, busPosition=null;
@@ -1186,13 +1112,7 @@
         soundingBus=city.parkedBus;
         busPosition=soundingBus.getWorldPosition(parkedBusPosition);
       }
-      shadowCount = 0;
       lightCount = 0;
-      for(const car of traffic.cars){
-        if(!car.active)continue;
-        const p=car.model.position;
-        putShadow(p.x,p.y,p.z,2.1,4.35,LANES[car.lane]);
-      }
       for (const e of live) {
         if (e.hit && pickup(e)) continue;
         const m = e.mesh;
@@ -1210,7 +1130,6 @@
           const clipTime=.76+.99*diveTime+.95*clamp((age-METRO_LAND)/(METRO_DIVE_TIME-METRO_LAND),0,1);
           const poseClock=e.behavior==='atTable'&&!motionOK()?0:clock;
           if(m.visible)actors.pose(m,poseClock*gait+e.variant,npc.action,npc.action==='catch'?clipTime:npc.direction);
-          putShadow(m.position.x,m.position.y,m.position.z,0.87,0.67);
         } else {
           const x = e.x ?? LANES[e.lane], base = ground(e.s,x);
           // Both ends of the bus platform share one tangent at their joint.
@@ -1233,7 +1152,6 @@
             m.rotation.y=sway*(e.type==='coin'?.66:e.type==='energy'?.60:.29);
             m.rotation.z=(isBuff?.045:.11)+sway*.052;
             m.rotation.x=e.type==='double'?-.16:e.type==='energy'?.16:.025;
-            if(isBuff && m.visible)putShadow(m.position.x,base,m.position.z,e.type==='double'?.92:.76,.57,x);
             if(e.type==='coin'&&e.pull){
               const t=smooth(e.pull);
               const target=runner.userData.magnetTarget;
@@ -1254,9 +1172,6 @@
               pickupLights.setMatrixAt(lightCount,lightTransform.matrix);
               pickupLights.setColorAt(lightCount++,pickupColors[e.type]);
             }
-          } else if (shapes[e.type]) {
-            const shape=shapes[e.type];
-            putShadow(m.position.x,base,m.position.z,shape[0]*2.33,Math.max(0.82,shape[1]*2.35),x);
           }
         }
       }
@@ -1301,8 +1216,8 @@
         poseFrame=frame;poseAction=runAction;
         poseTime=runAction==='run'?gait:clock;
         poseAmount=arrested?clamp(caughtTime/.85,0,1):!grounded?vy/launchSpeed:slide>0?1-slide/.85:1;
+        actors.pose(runner,poseTime,runAction,poseAmount);
       }
-      actors.pose(runner,poseTime,runAction,poseAmount);
       comic.pose(clock,px,py,motionOK(),daylightAt(position));
       if(arrested&&trafficFall){
         const tumble=smooth(clamp(caughtTime/.68,0,1));
@@ -1311,26 +1226,25 @@
         runner.position.y+=.23*Math.sin(Math.PI*tumble);
         runner.position.x+=fallSide*.74*tumble;
       }
-      putShadow(px,supportY,0,1.05,1.0);
       const openAir=smooth(clamp((road+2)/2,0,1));
       const dynamicCamera=motionOK();
       runner.userData.updateBuffEffects?.(stats.buffs,BUFF_SECONDS,clock,arrested,dynamicCamera,position);
       const pace=clamp((stats.speed-START_SPEED)/(MAX_SPEED-START_SPEED),0,1);
       const speedFX=dynamicCamera && mode==='running';
-      runner.userData.updateSpeedTrail?.(dt,pace,speedFX&&runAction==='run',!speedFX,position);
+      const showBoostLines=speedFX&&stats.buffs.energy>0;
+      runner.userData.updateSpeedTrail?.(dt,energyBoost,showBoostLines&&runAction==='run',!showBoostLines,position);
       const steer=clamp((LANES[lane]-px)/1.8,-1,1);
-      const gesture=Math.max(Math.abs(steer),slide>0?.55:0,grounded?0:Math.min(1,Math.abs(vy)/launchSpeed));
-      const exteriorStrength=(.70+.18*pace+.12*gesture)*smooth(clamp(clock/.32,0,1));
-      const interiorStrength=runAction==='run'?smooth(clamp((pace-.34)/.60,0,1)):0;
-      const streakStrength=mix(interiorStrength,exteriorStrength,daylight);
-      speedStreaks.visible=speedFX&&stats.speed>.1&&streakStrength>.004;
+      const naturalEffect=Math.pow(clamp((pace-.035)/.76,0,1),.78);
+      const targetEffect=Math.max(naturalEffect,1.35*energyBoost);
+      speedEffect=speedFX?approach(speedEffect,targetEffect,energyBoost>.05?9:5,dt):0;
+      speedStreaks.visible=showBoostLines&&energyBoost>.006;
       if(speedStreaks.visible){
         const uniforms=speedStreaks.material.uniforms;
-        uniforms.elapsed.value=Math.floor(clock*24)/24;uniforms.strength.value=streakStrength;
+        uniforms.elapsed.value=clock;uniforms.strength.value=energyBoost;
         uniforms.daylight.value=daylight;uniforms.aspect.value=camera.aspect;uniforms.steer.value=steer;
         uniforms.horizon.value=Math.tan(mix(.173,.276,narrow))/Math.tan(camera.fov*Math.PI/360);
       }
-      const speedAngle=smooth(pace)*mix(5.4,3.8,narrow)*mix(.8,1,openAir);
+      const speedAngle=(smooth(pace)*mix(5.4,3.8,narrow)+3*energyBoost)*mix(.8,1,openAir);
       speedFov=dynamicCamera?approach(speedFov,arrested?0:speedAngle,2.4,dt):0;
       const fov=56+narrow*(2+9*openAir)+speedFov;
       if(Math.abs(camera.fov-fov)>.01){camera.fov=fov;camera.updateProjectionMatrix();}
@@ -1338,10 +1252,13 @@
       const sideFollow = mix(0.34,0.96,narrow);
       const opening=clamp(1-runDistance(position)/55,0,1);
       const chaseGap=mix(3.98,3.02,narrow)-.38*opening;
-      const targetDepth=arrested?.57:mix(chaseGap,mix(1.77,1.48,narrow),heat);
+      const escaping=opening===0 && heat<=.01 && !arrested;
+      const targetDepth=arrested?.57:escaping?cameraZ+3:mix(chaseGap,mix(1.77,1.48,narrow),heat);
       chaseDepth = approach(chaseDepth,targetDepth,arrested ? 4.0 : 2.7,dt);
       for (let i=0;i<2;i++) {
         const c = cops[i], side = i===0 ? -1 : 1;
+        c.visible=!escaping || chaseDepth<cameraZ+1;
+        if(!c.visible)continue;
         const z = chaseDepth + i*mix(0.21,0.13,narrow);
         // At head height the edge of a portrait frame is very close to the camera axis.
         // Keep the patrol wide while the runner is clear and close in after contact.
@@ -1352,9 +1269,7 @@
         c.position.set(x+drift(position-z),ground(position-z,x)+path.lift,z);
         c.rotation.y = arrested ? side*0.35 : side*-0.04;
         actors.pose(c,clock + i*0.24,arrested && caughtTime>0.43 ? 'catch' : 'run',arrested ? clamp(caughtTime,0,1) : 1);
-        putShadow(c.position.x,c.position.y,z,1.11,1.06,x);
       }
-      if (shadows) { shadows.count=shadowCount; shadows.instanceMatrix.needsUpdate=true; }
       if (pickupLights) {
         pickupLights.count=lightCount;
         pickupLights.instanceMatrix.needsUpdate=true;
@@ -1363,7 +1278,11 @@
       const stair=zoneAt(position).id==='metro' || zoneAt(position+6).id==='metro' ? 1 : 0;
       const jumpLift=Math.max(0,py-road)*(grounded ? .70 : .29);
       const rearFloor=cameraGround(position-cameraZ,px);
-      const originY=mix(cameraGround(position,px),rearFloor,stair*.88)+jumpLift;
+      // Anticipate rising stairs so the rear camera does not trail below the next flight.
+      const railHere=cameraGround(position,px);
+      const uphill=stair*clamp((cameraGround(position+8,px)-railHere)/2,0,1);
+      const originY=mix(railHere,rearFloor,stair*.88*(1-uphill))
+        +uphill*1.35+jumpLift;
       const shake = dynamicCamera ? cameraHit*0.055 : 0;
       // Remember the actual descent; ground-following steps and uphill ramps
       // do not produce an impact. An immediately buffered second jump counts.
@@ -1386,23 +1305,33 @@
       camera.position.set(cameraX + Math.sin(clock*63)*shake,
         cameraBase + mix(2.88,2.48,narrow) + Math.cos(clock*47)*shake-compression,
         cameraZ + arrestMove*0.55);
+      const lensAt=position-camera.position.z;
+      const roofAt=offset=>worldModule.ceiling?.(lensAt+offset)??Infinity;
+      const roof=Math.min(roofAt(-.45),roofAt(0),roofAt(.45));
+      // Look ahead under descending ceilings before the lens reaches the lintel.
+      const upcomingRoof=Math.min(roof,roofAt(2)+.45,roofAt(4)+.90);
+      camera.position.y=Math.min(camera.position.y,upcomingRoof-.45);
+      cameraLensY=cameraLensY===null?camera.position.y:approach(cameraLensY,camera.position.y,7.5,dt);
+      // Smoothing must never carry the lens through the actual overhead surface.
+      cameraLensY=Math.min(cameraLensY,roof-.40);
+      camera.position.y=cameraLensY;
       // Preserve the forward road axis through lane changes, turns and the metro portal.
-      camera.rotation.set(-mix(.173,.276,narrow),0,0);
+      camera.rotation.set(-mix(.173,.276,narrow)+uphill*.10,0,0);
       if(scene.fog?.color){
         const haze=traffic.smoke*mix(1,.36,underground);
-        scene.fog.color.copy(sunsetFog).lerp(tunnelFog,underground).lerp(roomFog,room).lerp(dayFog,daylight).lerp(vaporHaze,.51*haze);
+        scene.fog.color.copy(sunsetFog).lerp(tunnelFog,underground).lerp(roomFog,room).lerp(streetFog,daylight).lerp(vaporHaze,.51*haze);
         scene.fog.near=mix(40,23,underground)-11*haze;
         scene.fog.far=mix(127,90,underground)-35*haze;
       }
-      if(scene.background?.isColor)scene.background.copy(sunsetSky).lerp(tunnelSky,underground).lerp(daySky,daylight);
-      hemi.color?.copy(skyLight).lerp(hallLight,underground).lerp(roomSky,room).lerp(dayFill,daylight);
-      hemi.groundColor?.copy(bounce).lerp(hallBounce,underground).lerp(roomBounce,room).lerp(dayBounce,daylight);
-      sun.position.set(-18,mix(12,24,underground)+16*daylight,mix(-32,-8,underground)+13*daylight);
-      sun.color?.copy(streetSun).lerp(hallSun,underground).lerp(daySun,daylight);
-      rim.color?.copy(streetRim).lerp(hallRim,underground).lerp(dayRim,daylight);
-      sun.intensity=mix(1.48,.39,underground)*(1-.70*room)+.64*daylight;
-      rim.intensity=mix(.82,.52,underground)*(1-.46*room)+.16*daylight;
-      hemi.intensity=mix(1.16,.60,underground)-.04*room+.49*daylight;
+      if(scene.background?.isColor)scene.background.copy(sunsetSky).lerp(tunnelSky,underground).lerp(streetSky,daylight);
+      hemi.color?.copy(skyLight).lerp(hallLight,underground).lerp(roomSky,room).lerp(duskFill,daylight);
+      hemi.groundColor?.copy(bounce).lerp(hallBounce,underground).lerp(roomBounce,room).lerp(duskBounce,daylight);
+      sun.position.set(-18,mix(12,24,underground),mix(-32,-8,underground)+12*daylight);
+      sun.color?.copy(streetSun).lerp(hallSun,underground).lerp(duskSun,daylight);
+      rim.color?.copy(streetRim).lerp(hallRim,underground).lerp(duskRim,daylight);
+      sun.intensity=mix(1.48,.39,underground)*(1-.70*room)+.18*daylight;
+      rim.intensity=mix(.82,.52,underground)*(1-.46*room)+.10*daylight;
+      hemi.intensity=mix(1.16,.60,underground)-.04*room+.62*daylight;
       if(sun.castShadow&&sun.shadow){
         sun.shadow.intensity=(.64-.10*daylight)*(1-underground);
         if(sun.shadow.intensity>.015&&(clock<lastShadow||clock-lastShadow>=(cfg.quality==='auto'?1/15:1/25))){
@@ -1416,15 +1345,20 @@
           const focus=course+3;
           const fixture=fixtures.reduce((best,next)=>Math.abs(next.at-focus)<Math.abs(best.at-focus)?next:best);
           const fixtureAt=lapBase+fixture.at;
-          light.visible=!roomOnly||cfg.quality!=='low';
+          light.visible=true;
           light.position.set(fixture.x+drift(fixtureAt),fixture.y,position-fixtureAt);
           light.color.setHex(fixture.color);
           light.distance=fixture.range;
-          light.intensity=fixture.power*(1-smooth(clamp((Math.abs(focus-fixture.at)-9)/8,0,1)));
+          const reach=1-smooth(clamp((Math.abs(focus-fixture.at)-9)/8,0,1));
+          const pulse=fixture.x<0?city.clubStrobe.left:city.clubStrobe.right;
+          if(pulse>0)light.color.lerp(fixture.x<0?clubLeftTint:clubRightTint,.84*pulse);
+          const base=roomOnly&&cfg.quality==='low'?0:fixture.power;
+          light.intensity=(base+fixture.power*1.35*pulse)*reach;
           continue;
         }
-        light.visible=!roomOnly;
-        if(roomOnly)continue;
+        // Keep shader light counts stable across club thresholds.
+        light.visible=true;
+        if(roomOnly){light.intensity=0;continue;}
         light.distance=14;
         light.color.setHex(side<0?0xffcb9b:0xb9d7ff);
         // Alternate two fixtures. Each reaches zero before its slot is reused.
@@ -1434,16 +1368,6 @@
         const depthAtLight=worldModule.underground?.(origin)||0;
         light.intensity=15*depthAtLight*attenuation;
       }
-    }
-    function putShadow(x,y,z,w,d,laneX=x) {
-      if (!shadows || z < -48 || shadowCount>=128) return;
-      const s=renderDistance-z, tilt=ground(s+0.3,laneX)-ground(s-0.3,laneX);
-      shadowTransform.position.set(x,y+0.024,z);
-      shadowTransform.scale.set(w,d,1);
-      shadowTransform.rotation.set(-Math.PI/2 + Math.atan2(tilt,0.6),0,
-        Math.atan2(ground(s,laneX+0.3)-ground(s,laneX-0.3),0.6),'ZXY');
-      shadowTransform.updateMatrix();
-      shadows.setMatrixAt(shadowCount++,shadowTransform.matrix);
     }
     function stopFrames() {
       if (raf) global.cancelAnimationFrame(raf);
@@ -1475,7 +1399,14 @@
       }
     }
     function drawFrame(){
-      if(film)film.draw(scene,camera,underground,clock,motionOK(),traffic.drawForeground,daylight);
+      const at=renderDistance;
+      city.reflections.draw(renderer,camera,at,ground,daylight);
+      if(film){
+        const motion=motionOK();
+        const strength=mode==='running'&&motion?speedEffect:0;
+        const horizonNdc=Math.tan(mix(.173,.276,narrow))/Math.tan(camera.fov*Math.PI/360);
+        film.draw(scene,camera,underground,clock,motion,traffic.drawForeground,daylight,strength,.5+.5*horizonNdc,energyBoost);
+      }
       else {renderer.render(scene,camera);traffic.drawForeground(renderer,scene,camera);}
     }
     function frame(stamp) {
@@ -1534,11 +1465,11 @@
     global.document.addEventListener('visibilitychange',() => {if (global.document.hidden) pause();});
     setSettings(cfg);
     return {start,pause,resume,menu,setSettings,action,prepare,get state(){return mode;},get stats(){return {...stats};},
-      get performance(){const perf=film?.stats||renderer.info.render;return {drawCalls:perf.calls, triangles:perf.triangles,
+      get performance(){const perf=film?.stats||renderer.info.render;return {drawCalls:perf.calls+city.reflections.stats.calls, triangles:perf.triangles+city.reflections.stats.triangles,
         active:live.length, pooled:[...free.values()].reduce((n,b)=>n+b.length,0), pixelRatio};}};
   }
   global.KGRun = {create,busDeck};
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports={makeRoute,nextRow,npcMotion,deckAt,blocked,shapes,LANES,defaults,busDeck,create};
+    module.exports={makeRoute,nextRow,coinTooClose,npcMotion,deckAt,blocked,shapes,LANES,defaults,busDeck,create};
   }
 })(typeof window !== 'undefined' ? window : globalThis);

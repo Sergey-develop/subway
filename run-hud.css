@@ -145,7 +145,6 @@
   background-image: url("assets/art/hud-loot.webp");
 }
 .loot span { display: flex; align-items: center; gap: .20em; }
-.loot span + span { padding-left: .48em; border-left: 1px solid #6b6253; }
 .loot img { width: 1.28em; height: 1.32em; object-fit: contain; }
 .loot b { font-size: 1.32em; font-weight: inherit; }
 .buffs {
@@ -233,7 +232,7 @@
   .hud-top { column-gap: 1.8em; row-gap: .64em; }
   /* When the labels need more room, the score spans row one. Only the loot
      counter competes with the location for space on row two. */
-  #hud.needs-room .hud-top :is(.hud-left,.hud-right) { display: contents; }
+  #hud .hud-top :is(.hud-left,.hud-right) { display: contents; }
   .hud-top #pause { grid-area: 1 / 1; justify-self: start; }
   .hud-top .score { grid-area: 1 / 1 / 2 / -1; justify-self: end; }
   .hud-top .street { grid-area: 2 / 1; justify-self: start; transform-origin: 20% top; }
@@ -257,4 +256,16 @@
 @media (prefers-reduced-motion: reduce) {
   #pause:active { transform: none; }
   #stage[data-mode="running"] .buff-track i { transition: none; }
+}
+
+#hud #distance { font-variant-numeric: tabular-nums; }
+#hud .street { min-width: 9.5em; flex-shrink: 0; }
+@media (max-width: 460px) { #hud .street { min-width: 0; width: 10em; } }
+
+@media (max-width: 460px) {
+  #hud .hud-top { grid-template-columns: minmax(0, 1fr) auto; column-gap: .35em; }
+  #hud .hud-top .hud-left { display: flex; grid-area: 1 / 1; align-items: flex-start; }
+  #hud .hud-top .hud-right { display: flex; grid-area: 1 / 2; }
+  #hud .hud-top .street { width: auto; min-height: 2.85em; padding: .65em .5em; }
+  #hud #distance { font-size: 1em; }
 }

@@ -301,3 +301,15 @@
   #panel[data-panel="settings"] .setting-select-box::after { display: none; }
   #panel[data-panel="records"] .record-start { border: 1px solid ButtonText; }
 }
+
+#panel .ranking-tabs,#panel .ranking-pages { display:flex; flex-wrap:wrap; gap:.45rem; margin:.2rem 0 .65rem; }
+#panel .ranking-button {
+  min-height:44px; padding:.35rem .65rem; color:#f1e7d2; background:#26221b;
+  border:1px solid #e8dfc987; font:700 clamp(13px,1.3vw,17px)/1.2 var(--sans); cursor:pointer;
+}
+#panel .ranking-button[aria-pressed="true"] { background:#ffe55e; border-color:#ffe55e; color:#171310; }
+#panel .ranking-button:disabled { opacity:.48; cursor:default; }
+#panel p.ranking-status { color:#eee1c6; margin:.2rem 0 .8rem; }
+#panel .record-you > * { background:#ffdf4f24; }
+#panel .record-player { color:#efe4cd; font:650 clamp(11px,1.23vw,16px)/1.2 var(--sans); }
+#panel .ranking-pages { margin-top:.75rem; }

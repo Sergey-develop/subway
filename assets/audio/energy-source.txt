@@ -1,0 +1,5 @@
+Energy pickup: Can of soda (opening)
+Author: Joseph Sardin
+Source: https://bigsoundbank.com/can-of-soda-opening-s0116.html
+License: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+Game asset: assets/media/d89757d9beb7ed00695fa062.mp3

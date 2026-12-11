@@ -2,13 +2,16 @@
 window.KGAudioFiles = {million: '', arrest: ''};
 
 window.KGAudio = (() => {
-  let context, master, musicMix, background, music, fx, duckTimer;
+  let context, master, musicMix, background, music, fx, duckTimer, primed=false;
   let bass,roomReturn,lastRoom=-1;
   const musicGain = .5;
   const chaseGain = .22;
   const targets = new WeakMap();
   const speechSources=new Set();
   const ears={x:0,y:0,s:0,slope:0};
+  let clubSource=null,clubLevel,clubRoom=0,clubStopTimer,clubLoading;
+  let nextClubCheck=0;
+  let clubOffset=20,clubStarted=0; 
   let playing = false, clip = null, clipGain = 1, duckUntil = 0, clipSerial = 0, residentVoice = null;
   let options = {sound:true, volume:0.65};
   const fadeIn=2, fadeOut=4, pauseFade=.15, resumeFade=.24, stopFade=1.2;
@@ -27,7 +30,7 @@ window.KGAudio = (() => {
     if (!context) return;
     gain(master,options.sound ? Math.max(0,Math.min(1,options.volume)) : 0);
     const level = playing ? (performance.now() < duckUntil ? .32 : 1) : 0;
-    gain(music,chaseGain*level);
+    gain(music,chaseGain*level*(1-.85*clubRoom));
     clearTimeout(duckTimer);
     const remaining = duckUntil - performance.now();
     if (playing && Number.isFinite(remaining) && remaining > 0) {
@@ -50,6 +53,7 @@ window.KGAudio = (() => {
   }
   function unlock() {
     try {
+      if (primed && context?.state === 'running') return;
       if (!context) {
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return;
@@ -66,6 +70,7 @@ window.KGAudio = (() => {
         roomReturn=context.createGain();roomReturn.gain.value=0;
         bass.connect(reflection).connect(damping).connect(roomReturn).connect(background);
         fx.connect(master);
+        clubLevel=context.createGain();clubLevel.gain.value=0;clubLevel.connect(master);
         volumes();
       }
       if (context.state === 'suspended' || context.state === 'interrupted') {
@@ -77,6 +82,7 @@ window.KGAudio = (() => {
       source.connect(context.destination);
       source.onended=()=>source.disconnect();
       source.start();
+      primed=true;
     } catch { /* Audio availability is independent of the run. */ }
   }
   // Retry on later gestures too, including after a phone call or screen lock.
@@ -87,7 +93,12 @@ window.KGAudio = (() => {
     if (!document.hidden && context) unlock();
   });
   window.addEventListener('pageshow',()=>{if(context)unlock();});
-  function decodeCue(base64,decoder) {
+  async function decodeCue(base64,decoder) {
+    if(base64.startsWith('assets/')){
+      const response=await fetch(base64);
+      if(!response.ok)throw new Error('Не открылся звук: '+base64);
+      return decoder.decodeAudioData(await response.arrayBuffer());
+    }
     const bytes=typeof Uint8Array.fromBase64==='function'
       ? Uint8Array.fromBase64(base64)
       : Uint8Array.from(atob(base64),c=>c.charCodeAt(0));
@@ -114,6 +125,7 @@ window.KGAudio = (() => {
     return Promise.all([...urls].map(url=>customClips.get(url).loading));
   }
   function prepareCues() {
+    if(!options.sound)return Promise.resolve();
     const specials=prepareCustomClips();
     if (!window.KGShortCues) return specials;
     if (!cueLoading) {
@@ -122,10 +134,10 @@ window.KGAudio = (() => {
       if(!decoder)return specials;
       const cues={...window.KGShortCues,...window.KGResidentLines};
       const million=window.KGDinastiya;
-      if (million) cues.million=million.slice(million.indexOf(',')+1);
+      if (million) cues.million=million.startsWith('data:')?million.slice(million.indexOf(',')+1):million;
       cueLoading=Promise.all(Object.entries(cues).map(async ([name,base64])=>{
         try { cueBuffers[name]=await decodeCue(base64,decoder); } catch (error) { console.warn('Audio cue could not be decoded:',name,error); }
-      }));
+      })).then(syncChase);
     }
     return Promise.all([cueLoading,specials]);
   }
@@ -168,7 +180,39 @@ window.KGAudio = (() => {
     set(sound.level.gain,(1-.12*behind)/(1+(distance/30)**2));
     set(sound.filter.frequency,(8400-1650*behind)/(1+distance/92));
   }
-  function listenAt(x,y,s,slope,room=0){
+  function listenAt(x,y,s,slope,room=0,audibility=room){
+    clubRoom=audibility;
+    if(playing && options.sound && context && !cueBuffers.club && !clubLoading && context.currentTime>=nextClubCheck){
+      nextClubCheck=context.currentTime+.5;
+      // Start decoding just before the club comes within earshot.
+      if(audibility>0 || window.KGWorld?.clubGain(s+40)>0){
+        clubLoading=decodeCue('assets/media/club-user-song.mp3?v=club-v2',context)
+          .then(buffer=>{if(playing || clubRoom>0)cueBuffers.club=buffer;})
+          .catch(()=>{nextClubCheck=context.currentTime+10;})
+          .finally(()=>{clubLoading=null;});
+      }
+    }
+    if(playing && options.sound && audibility>.001 && cueBuffers.club && context){
+      clearTimeout(clubStopTimer);clubStopTimer=null;
+      if(!clubSource){
+        clubSource=context.createBufferSource();clubSource.buffer=cueBuffers.club;
+        clubSource.loop=true;clubSource.loopStart=Math.min(20,cueBuffers.club.duration*.5);
+        clubSource.connect(clubLevel);
+        clubOffset=Math.min(clubOffset,cueBuffers.club.duration-.01);
+        clubStarted=context.currentTime;clubSource.start(0,clubOffset);
+      }
+    }else if(clubSource && !clubStopTimer){
+      clubStopTimer=setTimeout(()=>{
+        if(clubSource){
+          const start=clubSource.loopStart,length=cueBuffers.club.duration-start;
+          clubOffset=start+((clubOffset-start+context.currentTime-clubStarted)%length);
+          clubSource.stop();clubSource.disconnect();clubSource=null;
+        }
+        clubStopTimer=null;
+      },450);
+    }
+    gain(music,chaseGain*(playing?1:0)*(1-.85*(clubSource?audibility:0)));
+    gain(clubLevel,playing?.48*audibility:0);
     if(bass && room!==lastRoom){
       bass.gain.setTargetAtTime(3.2*room,context.currentTime,.11);
       gain(roomReturn,.14*room);
@@ -354,9 +398,9 @@ window.KGAudio = (() => {
     }
     if (name==='million'||(name==='arrest' && window.KGAudioFiles.arrest)) { special(name); return; }
     const now = context.currentTime;
-    if (name==='coin') tone(fx,760,.12,now,.08,'sine',1180);
+    if (name==='coin'&&cueBuffers.coin)playCue(cueBuffers.coin,fx,.40,.001,.02);
     if (name==='buff') [523,784,1047].forEach((f,i)=>tone(fx,f,.15,now+i*.055,.065,'sine'));
-    if (name==='energy') [440,660,880].forEach((f,i)=>tone(fx,f,.13,now+i*.045,.075));
+    if (name==='energy'&&cueBuffers.energy)playCue(cueBuffers.energy,fx,.58,.001,.04);
     if (name==='jump') tone(fx,120,.12,now,.085,'triangle',270);
     if (name==='slide') tone(fx,226,.13,now,.052,'triangle',73);
     if (name==='hit') tone(fx,105,.24,now,.21,'triangle',38);
@@ -374,22 +418,23 @@ window.KGAudio = (() => {
   function mode(name) {
     const wasPlaying = playing;
     playing = name==='running';
-    if(playing && !chaseSource && cueBuffers.chase){
-      chaseSource=context.createBufferSource();
-      chaseSource.buffer=cueBuffers.chase;
-      chaseSource.loop=true;
-      // Loop inside the encoded buffer so codec boundary padding never reaches playback.
-      chaseSource.loopStart=window.KGChaseLoop.start;
-      chaseSource.loopEnd=window.KGChaseLoop.end;
-      chaseSource.connect(music);
-      chaseStarted=context.currentTime;
-      chaseSource.start(chaseStarted,chaseSource.loopStart+chaseOffset);
-    }else if(!playing && chaseSource){
-      chaseOffset=(chaseOffset+context.currentTime-chaseStarted)%(chaseSource.loopEnd-chaseSource.loopStart);
-      chaseSource.stop();
-      chaseSource.disconnect();
-      chaseSource=null;
+    if(!playing && clubSource){
+      const start=clubSource.loopStart,length=cueBuffers.club.duration-start;
+      clubOffset=start+((clubOffset-start+context.currentTime-clubStarted)%length);
+      clubSource.stop();clubSource.disconnect();clubSource=null;
     }
+    gain(clubLevel,playing?.48*clubRoom:0);
+    if(name==='menu'||name==='results'||name==='arrest'){
+      clearTimeout(clubStopTimer);clubStopTimer=null;
+      if(clubSource){
+          const start=clubSource.loopStart,length=cueBuffers.club.duration-start;
+          clubOffset=start+((clubOffset-start+context.currentTime-clubStarted)%length);
+          clubSource.stop();clubSource.disconnect();clubSource=null;
+        }
+      clubRoom=0;
+      if(name==='menu')delete cueBuffers.club;
+    }
+    syncChase();
     if(name==='menu')chaseOffset=0;
     if(name==='paused'&&song)releaseVoice(song,pauseFade);
     if(name==='menu'||name==='arrest'||name==='results')stopSong();
@@ -401,9 +446,30 @@ window.KGAudio = (() => {
     if (!playing) { releaseCue(sirenVoice); sirenVoice=null; stopResident(); }
     volumes();
   }
+  function syncChase(){
+    if(playing && options.sound && context && !chaseSource && cueBuffers.chase){
+      chaseSource=context.createBufferSource();
+      chaseSource.buffer=cueBuffers.chase;
+      chaseSource.loop=true;
+      // Loop inside the encoded buffer so codec boundary padding never reaches playback.
+      chaseSource.loopStart=window.KGChaseLoop.start;
+      chaseSource.loopEnd=window.KGChaseLoop.end;
+      chaseSource.connect(music);
+      chaseStarted=context.currentTime;
+      chaseSource.start(chaseStarted,chaseSource.loopStart+chaseOffset);
+    }else if((!playing || !options.sound) && chaseSource){
+      chaseOffset=(chaseOffset+context.currentTime-chaseStarted)%(chaseSource.loopEnd-chaseSource.loopStart);
+      chaseSource.stop();
+      chaseSource.disconnect();
+      chaseSource=null;
+    }
+  }
   function configure(settings) {
+    const wasMuted=!options.sound;
     options={...options,...settings};
     if (!options.sound) stopResident();
+    if (wasMuted && options.sound && playing)prepareCues();
+    syncChase();
     volumes();
   }
   function residentDuration(line) { return cueBuffers[line]?.duration || 0; }

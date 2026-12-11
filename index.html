@@ -1,21 +1,70 @@
 <!doctype html>
 <html lang="ru">
 <head>
+<script>
+// Carry saved runs and preferences from the previous local-file launch.
+(()=>{const keys=['settings','runs','hintSeen','wallet'];
+ if(location.protocol==='file:'){
+  const saved={};try{for(const key of keys){const value=localStorage.getItem('kgrun.'+key);if(value!==null)saved[key]=value;}}catch{}
+  location.replace('http://127.0.0.1:18744/index.html#legacy='+encodeURIComponent(JSON.stringify(saved)));
+ }else if(location.hash.startsWith('#legacy=')){
+  try{const saved=JSON.parse(decodeURIComponent(location.hash.slice(8)));for(const key of keys){if(localStorage.getItem('kgrun.'+key)===null&&typeof saved[key]==='string'){JSON.parse(saved[key]);localStorage.setItem('kgrun.'+key,saved[key]);}}}catch{}
+  history.replaceState(null,'',location.pathname+location.search);
+ }
+})();
+</script>
+<link rel="icon" href="assets/art/hud-coin.svg">
+
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#19161c">
   <title>Китай-город RUN</title>
-  <link rel="icon" href="assets/art/wordmark.png">
-  <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="poster.css">
-  <link rel="stylesheet" href="hud-font.css">
-  <link rel="stylesheet" href="run-hud.css">
-  <link rel="stylesheet" href="run-dialogs.css">
-  <link rel="stylesheet" href="poster-pages.css">
-  <link rel="stylesheet" href="panel-controls.css">
+  <link rel="preload" href="assets/fonts/RussoOne-Regular.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/art/menu-button-sheet.webp" as="image">
+  <link rel="preload" href="assets/art/sticker-wall-base.webp" as="image">
+  <link rel="stylesheet" href="style.css?v=webp-textures">
+  <link rel="stylesheet" href="poster.css?v=webp-textures" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="hud-font.css?v=webp-textures" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="run-hud.css?v=webp-textures" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="run-dialogs.css?v=webp-textures" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="poster-pages.css?v=webp-textures" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="panel-controls.css?v=webp-textures" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="menu-home.css?v=centered-mobile-menu">
+  <link rel="stylesheet" href="menu-panels.css?v=webp-textures" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="menu-shop.css?v=webp-textures" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="menu-font.css?v=webp-textures">
+  <link rel="stylesheet" href="sticker-wall.css?v=centered-character">
+  <script defer src="js/sticker-wall.js?v=three-stickers"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="nav-hoodie" viewBox="0 0 44 44">
+      <g transform="rotate(-6 22 22)" stroke="#211e1a" stroke-width="1.8" stroke-linejoin="round">
+        <path fill="#f3e7d2" stroke="#f3e7d2" stroke-width="4" d="M15 12c0-6 3-9 7-9s7 3 7 9l6 3 6 16-6 3-4-7v12H13V27l-4 7-6-3 6-16z"/>
+        <path fill="#df6149" d="M15 12c0-6 3-9 7-9s7 3 7 9l6 3 6 16-6 3-4-7v12H13V27l-4 7-6-3 6-16z"/>
+        <path fill="#43352c" d="M16 12c1-3 3-4 6-4s5 1 6 4l-6 5z"/>
+        <path fill="none" d="m18 13 1 8m7-8-1 6M16 32l3-5h6l3 5M14 35h16"/>
+        <path fill="#ffda50" stroke="none" d="m29 19-4 2h3l-2 4 6-6h-3z"/>
+      </g>
+    </symbol>
+    <symbol id="nav-cup" viewBox="0 0 44 44">
+      <g transform="rotate(5 22 22)" stroke="#211e1a" stroke-width="1.8" stroke-linejoin="round">
+        <path fill="none" stroke="#f4ead6" stroke-width="5.5" d="M12 9H4v5c0 6 4 9 10 9m18-14h8v5c0 6-4 9-10 9"/>
+        <path fill="none" stroke="#db9b34" stroke-width="2.1" d="M12 9H4v5c0 6 4 9 10 9m18-14h8v5c0 6-4 9-10 9"/>
+        <path fill="#f8ce45" stroke="#f4ead6" stroke-width="4" d="M10 5h24l-2 12c-1 6-4 10-8 12v4l6 2 1 4H13l1-4 6-2v-4c-4-2-7-6-8-12z"/>
+        <path fill="#ffda49" d="M10 5h24l-2 12c-1 6-4 10-8 12v4l6 2 1 4H13l1-4 6-2v-4c-4-2-7-6-8-12z"/>
+        <path fill="#343029" stroke="none" d="m22 11 1.7 3.5 4 .5-2.9 2.8.7 4-3.5-1.9-3.5 1.9.7-4-2.9-2.8 4-.5z"/>
+        <path d="M15 36h14M14 8l1 7" fill="none"/>
+      </g>
+    </symbol>
+    <symbol id="nav-gear" viewBox="0 0 44 44">
+      <g transform="rotate(8 22 22)" stroke-linejoin="round">
+        <path fill="#e6dfcc" stroke="#faf0d7" stroke-width="3" d="m18 3 8 0 1.2 5 3 1.6 4.8-1.6 4 6.7-3.6 3.5.2 4.1 3.7 3.3-3.8 7-4.9-1.4-3.2 2-1.1 5.2h-8l-1.4-5.1-3.3-1.8-4.8 1.6-4.1-6.7 3.7-3.6-.2-4.2-3.5-3.3 3.7-7 5 1.5 3.2-1.8z"/>
+        <circle cx="22" cy="21" r="10.8" fill="#222321" stroke="#222321" stroke-width="1.5"/>
+        <circle cx="22" cy="21" r="6.8" fill="#e6b759" stroke="none"/>
+        <path d="m18.7 23.8 6.5-5.9" fill="none" stroke="#322a20" stroke-width="2.8"/>
+      </g>
+    </symbol>
     <symbol id="i-sound" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 8c2.4 2.2 2.4 5.8 0 8m3-11c4.2 4.1 4.2 9.9 0 14"/></symbol>
     <symbol id="i-mute" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6-6 6"/></symbol>
     <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M7 3h10v5c0 3.8-2 6-5 6s-5-2.2-5-6V3ZM7 5H3v2c0 3 2 4.5 5 4.5M17 5h4v2c0 3-2 4.5-5 4.5M12 14v5m-4 2h8m-7-2h6"/></symbol>
@@ -32,24 +81,42 @@
   </svg>
   <main id="stage" data-mode="menu">
     <canvas id="game" aria-label="Трёхмерная трасса Китай-города"></canvas>
-    <section id="home" class="poster-home" aria-label="Главное меню" aria-describedby="premise">
-      <div class="poster-board">
-        <div class="poster-stickers" aria-hidden="true">
-          <img class="sticker-tape" src="assets/art/sticker-tape.webp" alt="" draggable="false">
-          <img class="sticker-smile" src="assets/art/sticker-smile.webp" alt="" draggable="false">
-        </div>
-        <h1 class="poster-title"><img src="assets/art/graffiti-title.webp" alt="Китай-город RUN" draggable="false"></h1>
-        <p id="premise" class="poster-sr">Управляй нефором и убегай от полиции.</p>
-        <button id="play" class="ink-link ink-play" aria-describedby="premise">
-          <span class="ink-art"><img src="assets/art/graffiti-play-clean.webp" alt="" draggable="false"><img class="ink-arrow" src="assets/art/graffiti-arrow.webp" alt="" draggable="false"></span>
-          <span id="play-label">Начать забег</span>
-        </button>
-        <button id="records" class="ink-link ink-records" aria-label="Рекорды"><img src="assets/art/graffiti-records.webp" alt="" draggable="false"></button>
-        <button id="settings" class="ink-link ink-settings" aria-label="Настройки"><img src="assets/art/graffiti-settings.webp" alt="" draggable="false"></button>
+    <section id="home" class="station-home" aria-label="Главное меню">
+      <div id="sticker-wall" class="decorative" aria-hidden="true">
+        <img src="assets/art/menu-sticker-eye.webp" width="198" height="140" alt="" decoding="async">
+        <img src="assets/art/menu-sticker-cctv.webp" width="200" height="169" alt="" decoding="async">
+        <img src="assets/art/menu-sticker-vhs.webp" width="238" height="173" alt="" decoding="async">
       </div>
-      <button id="mute" class="icon-btn poster-sound" aria-label="Выключить звук" title="Звук"><svg aria-hidden="true"><use href="#i-sound"/></svg></button>
-      <p class="poster-sr">Личный рекорд <strong id="best">0</strong></p>
-      <p id="error" role="alert" hidden></p>
+      <div class="station-layout">
+        <header class="station-mast">
+          <div class="station-utilities">
+            <div class="station-best">
+              <svg aria-hidden="true"><use href="#nav-cup"/></svg>
+              <span>Личный рекорд<strong id="best">0</strong></span>
+            </div>
+            <button type="button" id="mute" class="station-sound" aria-label="Выключить звук" title="Звук">
+              <svg aria-hidden="true"><use href="#i-sound"/></svg>
+            </button>
+          </div>
+        </header>
+        <img class="menu-character-cutout" src="assets/art/menu-character-cutout.webp" alt="" aria-hidden="true">
+        <div class="station-launch">
+          <h1 class="station-title"><img src="assets/art/graffiti-title.webp" alt="Китай-город RUN" draggable="false"></h1>
+          <p id="premise">Уйди от погони по улицам Китай-города.</p>
+          <nav class="station-menu" aria-label="Разделы игры">
+            <button id="play" class="station-play" type="button" aria-describedby="premise">
+              <span class="station-triangle" aria-hidden="true"></span><span id="play-label">Начать забег</span>
+              <span class="station-speedmarks" aria-hidden="true"></span>
+            </button>
+            <button id="shop" type="button" class="station-link">
+              <svg class="station-icon" aria-hidden="true"><use href="#nav-hoodie"/></svg><span>Магазин</span>
+            </button>
+            <button id="records" type="button" class="station-link"><svg class="station-icon" aria-hidden="true"><use href="#nav-cup"/></svg><span>Рекорды</span></button>
+            <button id="settings" type="button" class="station-link"><svg class="station-icon" aria-hidden="true"><use href="#nav-gear"/></svg><span>Настройки</span></button>
+          </nav>
+          <p id="error" role="alert" hidden></p>
+        </div>
+      </div>
     </section>
     <div id="hud" hidden>
       <div class="hud-top">
@@ -60,8 +127,7 @@
         <div class="hud-right">
           <div class="score"><small id="multi" title="Множитель очков">×1</small><strong id="score" title="Очки за забег">0</strong></div>
           <div class="loot">
-            <span title="Sound Coins"><img src="assets/art/hud-coin.webp" alt="Sound Coins"><b id="coins">0</b></span>
-            <span title="Энергетики"><img src="assets/art/hud-can.webp" alt="Энергетики"><b id="energy">0</b></span>
+            <span title="WAY Coins"><img src="assets/art/hud-coin.svg" alt="WAY Coins"><b id="coins">0</b></span>
           </div>
         </div>
       </div>
@@ -82,7 +148,7 @@
           <progress id="time-double" class="poster-sr" aria-label="Остаток действия удвоения монет"></progress>
         </div>
         <div class="buff" id="buff-energy" hidden>
-          <div class="buff-label"><svg aria-hidden="true"><use href="#i-energy"/></svg><span>+1 множитель</span></div>
+          <div class="buff-label"><svg aria-hidden="true"><use href="#i-energy"/></svg><span>Ускорение</span></div>
           <div class="buff-track" aria-hidden="true"><i></i></div>
           <progress id="time-energy" class="poster-sr" aria-label="Остаток действия энергетика"></progress>
         </div>
@@ -93,18 +159,21 @@
     </div>
     <div id="veil" class="veil" hidden>
       <section id="panel" class="panel" role="dialog" aria-modal="true" aria-labelledby="panel-title" tabindex="-1">
-        <button id="close" class="icon-btn close" aria-label="Закрыть"><svg><use href="#i-close"/></svg></button>
+        <header class="sheet-header">
+          <button id="close" class="icon-btn close" type="button" aria-label="Вернуться в главное меню"><svg aria-hidden="true"><use href="#i-arrow"/></svg><span>В меню</span></button>
+          <h2 id="panel-title"></h2>
+        </header>
         <div class="panel-scroll">
           <div class="panel-column">
-            <h2 id="panel-title"></h2>
             <div id="panel-body"></div>
           </div>
         </div>
       </section>
     </div>
   </main>
-  <script src="js/audio.js"></script>
-  <script src="js/comic-ink.js"></script>
-  <script src="js/ui.js"></script>
+  <script src="js/audio.js?v=webp-textures"></script>
+  <script src="js/leaderboard-config.js?v=webp-textures"></script>
+  <script src="js/leaderboard-client.js?v=webp-textures"></script>
+  <script src="js/ui.js?v=street-walk-load"></script>
 </body>
 </html>

@@ -1,0 +1,77 @@
+#sticker-wall {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background-color: #1d1716;
+  background-image: url("assets/art/sticker-wall-base.webp");
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+#sticker-wall img {
+  position: absolute;
+  height: auto;
+  visibility: hidden;
+  translate: -50% -50%;
+}
+#sticker-wall[data-ready] img { visibility: visible; }
+@keyframes sticker-paste {
+  from { opacity: 0; transform: perspective(350px) rotateX(-19deg) rotate(var(--angle)) translateY(-9%) scale(.96); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #sticker-wall[data-intro] img {
+    transform-origin: 50% 10%;
+    animation: sticker-paste 245ms cubic-bezier(.2,.8,.3,1) var(--delay,0ms) both;
+  }
+}
+
+.station-home:has(#sticker-wall) .station-launch {
+  position: relative;
+  isolation: isolate;
+  padding-inline: clamp(16px,2.4vw,32px);
+  box-sizing: border-box;
+}
+.station-home:has(#sticker-wall) .station-layout {
+  overflow: clip;
+}
+
+.station-launch::before {
+  content: "";
+  position: absolute;
+  inset: -8% -10%;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, #120c0f42 30%, #120c0f28 62%, transparent 76%);
+}
+
+.station-home:has(#sticker-wall)::before,
+.station-home:has(#sticker-wall)::after { content:none; }
+@media (orientation: portrait) {
+  .station-home:has(#sticker-wall) .station-launch { padding-block: clamp(16px,2.4vw,32px); }
+}
+
+.menu-character-cutout { position:absolute; right:0; bottom:0; height:90%; width:58%; object-fit:contain; object-position:right bottom; pointer-events:none; z-index:0; animation:menu-character-paste .6s .6s cubic-bezier(.2,.8,.2,1) both; transform-origin:75% 80%; }
+.station-home .station-launch { z-index:1; }
+@keyframes menu-character-paste { from { opacity:0; transform:translate(5%,8%) rotate(5deg) scale(.85); } to { opacity:1; transform:none; } }
+@media(prefers-reduced-motion:reduce) { .menu-character-cutout { animation:none; } }
+
+.menu-character-cutout {
+  right:5%;
+  filter:drop-shadow(3px 0 0 #f3dfc5) drop-shadow(-3px 0 0 #f3dfc5) drop-shadow(0 3px 0 #f3dfc5) drop-shadow(0 -3px 0 #f3dfc5) drop-shadow(0 8px 0 #171212);
+}
+@media (max-aspect-ratio: 1/1) {
+  .menu-character-cutout {
+    inset-inline: 0;
+    top: 5%;
+    bottom: auto;
+    margin-inline: auto;
+    width: 90%;
+    height: 53%;
+    object-position: center bottom;
+    transform-origin: center;
+  }
+}

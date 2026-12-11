@@ -1,0 +1,248 @@
+/* The roster and its information panel share one control order on touch and desktop. */
+#panel[data-panel="shop"] .shop-board {
+  --shop-paper: #f2ecdb;
+  --shop-yellow: #ffda26;
+  --shop-rule: #55534a;
+  display: grid;
+  grid-template-areas: "stage" "roster" "details";
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  color: var(--shop-paper);
+}
+
+#panel .shop-stage {
+  grid-area: stage;
+  isolation: isolate;
+  height: clamp(185px, calc(64vh - 163px), 390px);
+  height: clamp(185px, calc(64dvh - 163px), 390px);
+  margin: 0;
+  border: 1px solid #53554c;
+  background-color: #232724;
+  background-image:
+    linear-gradient(0deg, #121614 0%, transparent 30%),
+    radial-gradient(ellipse at 50% 34%, #aaa18a 0%, #777467 31%, #4b514a 56%, #232724 88%);
+}
+#panel .shop-stage[data-skin] {
+  background-image: linear-gradient(0deg, #12161488, transparent 38%, #12161426), var(--shop-background, none);
+  background-size: cover;
+  background-position: center 72%;
+}
+#panel .shop-stage::before { content: none; }
+#panel .shop-stage[data-skin="1"] { --shop-background: url("assets/art/shop-bg-1.webp"); }
+#panel .shop-stage[data-skin="2"] { --shop-background: url("assets/art/shop-bg-2.webp"); }
+#panel .shop-stage[data-skin="3"] { --shop-background: url("assets/art/shop-bg-3.webp"); }
+#panel .shop-stage[data-skin="4"] { --shop-background: url("assets/art/shop-bg-4.webp"); }
+#panel .shop-stage[data-skin="5"] { --shop-background: url("assets/art/shop-bg-5.webp"); }
+#panel .shop-stage::after {
+  content: "";
+  width: 52%;
+  height: 4%;
+  top: auto;
+  bottom: 3%;
+  left: 24%;
+  right: auto;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, #35352b6b, transparent 70%);
+  box-shadow: none;
+}
+#panel .shop-stage :is(.shop-ownership, .shop-position) {
+  position: absolute;
+  top: 8px;
+  padding: 5px 8px;
+  background: #23241d;
+  color: #f4eddd;
+  font: 700 11px/1.1 var(--mono);
+  letter-spacing: .035em;
+  pointer-events: none;
+}
+#panel .shop-ownership { left: 8px; }
+#panel .shop-ownership[data-state="equipped"] { background: var(--shop-yellow); color: #191a15; }
+#panel .shop-position { right: 8px; font-variant-numeric: tabular-nums; }
+#panel .shop-stage .shop-arrow {
+  display: grid;
+  place-content: center;
+  width: 44px;
+  height: 48px;
+  padding: 0 0 4px;
+  border: 1px solid #ede7d87d;
+  border-radius: 0;
+  box-shadow: none;
+  color: #fcf4df;
+  background: #22231df2;
+  font: 500 36px/.9 var(--sans);
+}
+
+#panel .shop-selectors {
+  grid-area: roster;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-self: start;
+  gap: 5px;
+  margin: 0;
+}
+#panel .shop-selectors .shop-tab {
+  display: flex;
+  align-items: center;
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--shop-rule);
+  border-radius: 0;
+  background: #252621;
+  color: var(--shop-paper);
+  text-align: left;
+  font: 700 clamp(12px, 2.85vw, 15px)/1.1 var(--sans);
+}
+#panel .shop-portrait {
+  align-self: stretch;
+  width: 32%;
+  max-width: 58px;
+  flex: none;
+  background-color: #aaa69b;
+  background-repeat: no-repeat;
+  background-position: center top;
+  background-size: auto 320%;
+}
+#panel .shop-tab-name { padding: .3em .35em; }
+#panel .shop-tab.is-equipped::after {
+  content: "✓";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 12px;
+  height: 13px;
+  background: #161812;
+  color: var(--shop-yellow);
+  font: bold 10px/13px var(--sans);
+  text-align: center;
+}
+#panel .shop-selectors .shop-tab[aria-pressed="true"] {
+  background: var(--shop-paper);
+  color: #171913;
+  border-color: var(--shop-yellow);
+  box-shadow: inset 0 -3px var(--shop-yellow);
+}
+
+#panel .shop-details {
+  grid-area: details;
+  min-width: 0;
+  padding-top: 5px;
+}
+#panel .shop-name {
+  margin: 0;
+  color: var(--shop-paper);
+  font: 400 clamp(29px, 6.4vw, 54px)/1.06 "Run Marker", var(--sans);
+}
+#panel .shop-description {
+  color: #c8c3b6;
+  margin: 3px 0 10px;
+  font: 500 clamp(14px, 1.6vw, 17px)/1.35 var(--sans);
+}
+#panel .shop-checkout {
+  display: grid;
+  gap: 7px;
+  border-top: 1px solid var(--shop-rule);
+  padding-top: 8px;
+}
+#panel .shop-balance {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: 12px;
+  margin: 0;
+  line-height: 1.35;
+}
+#panel .shop-balance-label { color: #c8c3b6; font: 650 14px/1.35 var(--sans); }
+#panel .shop-balance-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--shop-paper);
+  font: 750 15px/1.35 var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+#panel .shop-balance-value::before {
+  content: "";
+  width: 20px;
+  height: 20px;
+  flex: none;
+  background: url("assets/art/hud-coin.svg") center / contain no-repeat;
+}
+#panel .shop-action {
+  display: grid;
+  place-content: center;
+  min-height: 48px;
+  padding: 7px 14px;
+  clip-path: none;
+  isolation: auto;
+  color: #1a1b14;
+  background: var(--shop-yellow);
+  box-shadow: inset 0 -3px #8f701d;
+  border: 0;
+  border-radius: 0;
+  font: 800 clamp(16px, 3.8vw, 21px)/1.2 var(--sans);
+  letter-spacing: 0;
+  text-shadow: none;
+  transform: none;
+}
+#panel .shop-action::before, #panel .shop-action::after { content: none; }
+#panel .shop-action:disabled {
+  cursor: default;
+  color: var(--shop-paper);
+  background: #30322a;
+  box-shadow: inset 0 0 0 1px var(--shop-rule);
+  opacity: 1;
+}
+#panel .shop-status {
+  min-height: 0;
+  margin: 0;
+  color: #d3ccba;
+  font: 500 13px/1.35 var(--sans);
+}
+#panel .shop-status:empty { display: none; }
+#panel .shop-action:focus-visible, #panel .shop-arrow:focus-visible, #panel .shop-tab:focus-visible {
+  outline: 2px solid white;
+  outline-offset: -3px;
+}
+@media (hover: hover) and (pointer: fine) {
+  #panel .shop-action:not(:disabled):hover { background: #ffe863; }
+  #panel .shop-arrow:hover { background: #11130d; color: var(--shop-yellow); }
+  #panel .shop-selectors .shop-tab:hover { border-color: var(--shop-yellow); }
+}
+@media (max-width: 370px) {
+  #panel .shop-tab .shop-portrait { width: 23%; }
+}
+@media (min-width: 700px) {
+  #panel[data-panel="shop"] .shop-board {
+    grid-template-columns: minmax(0, 1.3fr) minmax(220px, .9fr);
+    grid-template-areas: "stage details" "roster details";
+    gap: 8px clamp(18px, 3vw, 40px);
+    align-items: stretch;
+  }
+  #panel .shop-stage { height: clamp(220px, 51dvh, 460px); }
+  #panel .shop-details { align-self: center; padding: 0; }
+  #panel .shop-description { margin: 10px 0 22px; }
+  #panel .shop-checkout { gap: 12px; padding-top: 16px; }
+  #panel .shop-stage .shop-position, #panel .shop-stage .shop-ownership { top: 12px; }
+  #panel .shop-ownership { left: 12px; }
+  #panel .shop-position { right: 12px; }
+}
+@media (max-height: 490px) and (orientation: landscape) {
+  #panel[data-panel="shop"] .shop-board {
+    grid-template-columns: minmax(0, 1.05fr) minmax(195px, 1fr);
+    grid-template-areas: "stage details" "roster details";
+    gap: 6px 15px;
+  }
+  #panel .shop-stage { height: clamp(145px, 44dvh, 208px); }
+  #panel .shop-details { align-self: center; }
+  #panel .shop-portrait { display: none; }
+  #panel .shop-selectors .shop-tab { justify-content: center; }
+  #panel .shop-description { margin: 4px 0 9px; }
+  #panel .shop-checkout { gap: 6px; padding-top: 8px; }
+}
+
+.shop-loading { position:absolute; inset:0; display:grid; place-items:center; padding:2em; text-align:center; color:#f3ead8; font-size:14px; }
+.shop-loading[hidden] { display:none; }

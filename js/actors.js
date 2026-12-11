@@ -2,50 +2,6 @@
 (() => {
   'use strict';
   const T = window.THREE;
-
-  let inflateFallback;
-  function base64Bytes(text){
-    if(typeof Uint8Array.fromBase64==='function')return Uint8Array.fromBase64(text);
-    const raw=atob(text),bytes=new Uint8Array(raw.length);
-    for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
-    return bytes;
-  }
-  async function inflateModel(bytes){
-    if(typeof DecompressionStream==='function'){
-      const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-      return new Uint8Array(await new Response(stream).arrayBuffer());
-    }
-    if(!inflateFallback){
-      inflateFallback=new Promise((resolve,reject)=>{
-        const script=document.createElement('script');
-        script.onload=()=>resolve(window.pako);
-        script.onerror=()=>reject(new Error('Не удалось загрузить распаковщик моделей'));
-        script.src='assets/vendor/pako_inflate.min.js';
-        document.head.appendChild(script);
-      });
-    }
-    return (await inflateFallback).ungzip(bytes);
-  }
-  // The slide rig shares mesh and texture byte ranges with the running rig.
-  // Its own skeleton, animations and binary headers are kept in the patch.
-  window.KGModelBytes=async function modelBytes(key,base){
-    const asset=window[key];
-    delete window[key];
-    if(typeof asset==='string')return base64Bytes(asset);
-    const literal=await inflateModel(base64Bytes(asset.gzip));
-    if(!asset.copies)return literal;
-    const source=await base, output=new Uint8Array(asset.length);
-    let dest=0,read=0;
-    for(const [to,from,length] of asset.copies){
-      const count=to-dest;
-      output.set(literal.subarray(read,read+count),dest);
-      output.set(source.subarray(from,from+length),to);
-      read+=count;dest=to+length;
-    }
-    output.set(literal.subarray(read),dest);
-    return output;
-  };
-
   const PI = Math.PI;
   const assets = new Map(), props = new Map(), materials = new Map(), characters = new Map();
   const paint = new T.MeshStandardMaterial({vertexColors:true, roughness:0.87, metalness:0.04});
@@ -1852,98 +1808,40 @@
   }
 
   function soundCoinFinish(){
-    const key='struckSoundCoin';
+    const key='cartoonWayoutCoin';
     if(assets.has(key))return assets.get(key);
-    const size=384,height=448,c=size/2;
-    function canvas(){
-      const cv=document.createElement('canvas');cv.width=size;cv.height=height;return cv;
+    const canvas=document.createElement('canvas');canvas.width=384;canvas.height=448;
+    const ink=canvas.getContext('2d');
+    ink.fillStyle='#ed9815';ink.fillRect(0,0,384,448);
+    // Broad clean colour bands stay readable while the coin spins.
+    function circle(radius,fill){ink.beginPath();ink.arc(192,192,radius,0,2*PI);ink.fillStyle=fill;ink.fill();}
+    circle(191,'#63321e');circle(183,'#ffb51c');circle(173,'#fff297');
+    circle(160,'#db8411');circle(151,'#ffe04b');
+    ink.lineCap='round';ink.strokeStyle='#fff9ce';ink.lineWidth=11;
+    ink.beginPath();ink.arc(192,192,168,3.55,4.95);ink.stroke();
+    ink.strokeStyle='#ef9715';ink.lineWidth=8;
+    ink.beginPath();ink.arc(192,192,139,.28,1.35);ink.stroke();
+    function star(x,y,r){
+      ink.beginPath();for(let i=0;i<8;i++){const a=i*PI/4-PI/2,d=i%2?r*.32:r;const X=x+Math.cos(a)*d,Y=y+Math.sin(a)*d;i?ink.lineTo(X,Y):ink.moveTo(X,Y);}
+      ink.closePath();ink.fillStyle='#fffbe0';ink.fill();
     }
-    const die=canvas(),ink=die.getContext('2d');
-    ink.fillStyle='black';ink.fillRect(0,0,size,height);
-    ink.fillStyle='white';ink.strokeStyle='white';ink.translate(c,c);
-    ink.lineWidth=2;ink.beginPath();ink.arc(0,0,158,0,2*PI);ink.stroke();
-    for(let i=0;i<76;i++){
-      const a=2*PI*i/76;
-      ink.save();ink.rotate(a);ink.fillRect(-1.22,-173.5,2.44,6);ink.restore();
-    }
-    ink.textAlign='center';ink.textBaseline='middle';
-    ink.font='600 17px Bahnschrift, Arial, sans-serif';
-    const mint='SOUND COIN';
-    for(let i=0;i<mint.length;i++){
-      const a=(i-(mint.length-1)/2)*.128;
-      ink.save();ink.rotate(a);ink.fillText(mint[i],0,-126);ink.restore();
-    }
-    ink.font='700 147px Bahnschrift, Arial, sans-serif';
-    ink.fillText('SC',0,2);
-    for(const [i,h] of [5,11,19,30,18,24,14,9,4].entries())ink.fillRect(-40+i*9,99-h*.5,5,h);
-    for(const x of [-66,59])ink.fillRect(x,98,8,2);
-    const glyph=ink.getImageData(0,0,size,size).data;
-    const relief=new Float32Array(size*size),blurX=new Float32Array(size*size);
-    // A soft die bevel gives the letters highlights that move with the light.
-    const weights=[1,4,7,10,7,4,1];
-    for(let y=3;y<size-3;y++)for(let x=3;x<size-3;x++){
-      const i=y*size+x;let v=0;
-      for(let d=-3;d<=3;d++)v+=weights[d+3]*glyph[(i+d)*4];
-      blurX[i]=v/(34*255);
-    }
-    for(let y=3;y<size-3;y++)for(let x=3;x<size-3;x++){
-      const i=y*size+x;let v=0;
-      for(let d=-3;d<=3;d++)v+=weights[d+3]*blurX[i+d*size];
-      relief[i]=v/34;
-    }
-    const cvA=canvas(),cvN=canvas(),cvP=canvas();
-    const ac=cvA.getContext('2d'),nc=cvN.getContext('2d'),pc=cvP.getContext('2d');
-    const A=ac.createImageData(size,height),N=nc.createImageData(size,height),P=pc.createImageData(size,height);
-    let seed=58573;
-    const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
-    const patina=new Float32Array(32*32);
-    for(let i=0;i<patina.length;i++)patina[i]=random();
-    function mottle(x,y){
-      const ix=Math.floor(x),iy=Math.floor(y),u=x-ix,v=y-iy;
-      const a=patina[(iy&31)*32+(ix&31)],b=patina[(iy&31)*32+((ix+1)&31)];
-      const d=patina[((iy+1)&31)*32+(ix&31)],e=patina[((iy+1)&31)*32+((ix+1)&31)];
-      return (a+(b-a)*u)*(1-v)+(d+(e-d)*u)*v;
-    }
-    for(let y=0;y<height;y++)for(let x=0;x<size;x++){
-      const px=y*size+x,i=px*4,face=y<size;
-      const radial=Math.hypot(x-c,y-c),angle=Math.atan2(y-c,x-c);
-      const raised=face?relief[px]:0,touch=raised>.6?raised:0;
-      const roughPatch=mottle(x*.031+1,y*.031),grain=random()-.5;
-      const ring=face&&radial>178;
-      const metalWear=face?(ring?.85:touch):.48;
-      const tarnish=(mottle(x*.012,y*.012)*.50+mottle(x*.07,y*.07)*.30+roughPatch*.2);
-      const dieFlow=face?3*Math.sin(radial*.92+roughPatch*1.6)+2*Math.cos(angle*67+radial*.036):0;
-      const pocket=face?Math.max(0,raised-(glyph[px*4]/255))*.95:0;
-      const tone=(tarnish-.46)*(metalWear>.6?11:35)+grain*9+dieFlow-42*pocket;
-      A.data[i]=171+44*metalWear+tone;A.data[i+1]=125+48*metalWear+tone*.91;
-      A.data[i+2]=72+38*metalWear+tone*.73;A.data[i+3]=255;
-      let dx=0,dy=0;
-      if(face&&x>3&&x<size-4&&y>3&&y<size-4){
-        dx=-2.3*(relief[px+1]-relief[px-1]);
-        dy=2.3*(relief[px+size]-relief[px-size]);
-      }
-      if(!face)dx=.39*Math.sin(x*2*PI*48/size);
-      const l=1/Math.hypot(dx,dy,1);
-      N.data[i]=128+127*dx*l;N.data[i+1]=128+127*dy*l;N.data[i+2]=128+127*l;N.data[i+3]=255;
-      P.data[i]=255;P.data[i+1]=131-51*metalWear+18*(roughPatch-.5)+grain*13;
-      P.data[i+2]=167+37*metalWear;P.data[i+3]=255;
-    }
-    ac.putImageData(A,0,0);nc.putImageData(N,0,0);pc.putImageData(P,0,0);
-    // A handful of broken hairlines, shorter on the protected inner field.
-    for(let i=0;i<75;i++){
-      const x=random()*size,y=random()*size;
-      ac.strokeStyle=i%3?'rgba(246,219,168,.21)':'rgba(82,64,44,.25)';
-      ac.lineWidth=.48+random()*.55;ac.beginPath();ac.moveTo(x,y);
-      ac.lineTo(x+2+random()*11,y-1-random()*5);ac.stroke();
-    }
-    const map=new T.CanvasTexture(cvA),normalMap=new T.CanvasTexture(cvN),orm=new T.CanvasTexture(cvP);
-    map.colorSpace=T.SRGBColorSpace;map.anisotropy=normalMap.anisotropy=orm.anisotropy=4;
-    const material=new T.MeshStandardMaterial({map,normalMap,metalness:1,roughness:1,
-      metalnessMap:orm,roughnessMap:orm,envMap:boostEnvironment(),envMapIntensity:.91});
+    star(192,99,23);star(126,268,13);star(258,268,13);
+    ink.save();ink.translate(192,192);ink.rotate(-.08);
+    ink.font='italic 900 104px Arial, sans-serif';ink.textAlign='center';ink.textBaseline='middle';
+    ink.lineJoin='round';ink.lineWidth=11;ink.strokeStyle='#8c4517';
+    ink.strokeText('WAY',0,7,278);ink.fillStyle='#c66a12';ink.fillText('WAY',0,7,278);
+    ink.strokeStyle='#70351a';ink.lineWidth=8;ink.strokeText('WAY',0,0,278);
+    ink.fillStyle='#fff7c0';ink.fillText('WAY',0,0,278);ink.restore();
+    // The lower strip maps to the thick edge, with broad comic-style ridges.
+    ink.fillStyle='#e79517';ink.fillRect(0,384,384,64);
+    for(let x=0;x<384;x+=24){ink.fillStyle='#ffdc50';ink.fillRect(x,384,13,64);ink.fillStyle='#b35e13';ink.fillRect(x+19,384,3,64);}
+    const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
+    const material=new T.MeshStandardMaterial({map,metalness:.18,roughness:.43,
+      emissive:'#ffc53d',emissiveMap:map,emissiveIntensity:.18});
     assets.set(key,material);return material;
   }
   function makeSoundCoin(g,distant){
-    const r=.299,n=distant?32:144,p=[],normals=[],uv=[],indices=[];
+    const r=.299,n=distant?32:64,p=[],normals=[],uv=[],indices=[];
     function vertex(x,y,z,nx,ny,nz,u,v){
       p.push(x,y,z);normals.push(nx,ny,nz);uv.push(u,v);return p.length/3-1;
     }
@@ -1979,161 +1877,58 @@
     const geo=new T.BufferGeometry();
     geo.setAttribute('position',new T.Float32BufferAttribute(p,3));
     geo.setAttribute('normal',new T.Float32BufferAttribute(normals,3));geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
-    geo.setIndex(indices);geo.computeBoundingSphere();g.add(new T.Mesh(geo,soundCoinFinish()));
+    geo.setIndex(indices);geo.scale(1,1,1.7);geo.computeBoundingSphere();g.add(new T.Mesh(geo,soundCoinFinish()));
   }
 
-  function cassetteMaterials(){
-    const key='fieldTapeMaterials';
+  function doubleCaseFace(){
+    const key='doubleCaseFace';
     if(assets.has(key))return assets.get(key);
-    const W=768,H=512;
-    function canvas(){const c=document.createElement('canvas');c.width=W;c.height=H;return c;}
-    const paper=canvas(),relief=canvas(),finishMap=canvas(),normalMap=canvas();
-    const ink=paper.getContext('2d'),die=relief.getContext('2d');
-    let seed=94271;
-    function next(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;}
-    function rounded(c,x,y,w,h,r,fill){c.beginPath();c.roundRect(x,y,w,h,r);c.fillStyle=fill;c.fill();}
-    function line(c,x,y,X,Y,width,color){c.beginPath();c.moveTo(x,y);c.lineTo(X,Y);c.lineWidth=width;c.strokeStyle=color;c.stroke();}
-    ink.fillStyle='#35383b';ink.fillRect(0,0,W,H);
-    die.fillStyle='#767676';die.fillRect(0,0,W,H);
-    // Fine-grained injection-moulded shell, with a lowered bed under the paper.
-    for(let i=0;i<33000;i++){
-      const x=next()*W,y=next()*H;
-      ink.fillStyle=i%2?'rgba(152,151,143,.10)':'rgba(12,13,16,.21)';
-      ink.fillRect(x,y,.6+next()*2,.7+next());
+    const canvas=document.createElement('canvas');
+    canvas.width=256;canvas.height=160;
+    const ink=canvas.getContext('2d');
+    ink.fillStyle='#ffcb39';ink.fillRect(0,0,256,160);
+    ink.fillStyle='#70401d';ink.beginPath();ink.roundRect(11,10,234,140,21);ink.fill();
+    ink.fillStyle='#03988e';ink.beginPath();ink.roundRect(16,15,224,130,17);ink.fill();
+    ink.fillStyle='#14b6a4';ink.beginPath();ink.moveTo(20,49);ink.lineTo(66,19);
+    ink.lineTo(126,19);ink.lineTo(20,86);ink.fill();
+    ink.font='italic 900 107px Arial, sans-serif';
+    ink.textAlign='center';ink.textBaseline='middle';ink.lineJoin='round';
+    ink.strokeStyle='#67351e';ink.lineWidth=12;ink.strokeText('×2',124,89,176);
+    ink.fillStyle='#fff3be';ink.fillText('×2',124,84,176);
+    for(const [x,y] of [[43,48],[216,111]]){
+      ink.beginPath();ink.moveTo(x,y-13);ink.lineTo(x+3,y-3);ink.lineTo(x+12,y);
+      ink.lineTo(x+3,y+3);ink.lineTo(x,y+13);ink.lineTo(x-3,y+3);
+      ink.lineTo(x-12,y);ink.lineTo(x-3,y-3);ink.closePath();ink.fill();
     }
-    rounded(ink,37,29,694,285,14,'#1c2022');rounded(die,37,29,694,285,14,'#666');
-    rounded(ink,41,33,686,275,11,'#817f74');rounded(ink,43,35,682,271,10,'#d7cdb5');
-    rounded(die,42,34,684,273,10,'#a2a2a2');
-    ink.save();ink.beginPath();ink.roundRect(43,35,682,271,10);ink.clip();
-    ink.fillStyle='#8c493d';ink.fillRect(40,143,688,7);ink.fillStyle='#444b50';ink.fillRect(40,154,688,4);
-    ink.fillStyle='#4b4b42';ink.font='bold 17px Consolas, monospace';ink.fillText('КИТАЙ-ГОРОД',383,73);
-    line(ink,369,82,637,82,1.3,'#9b9686');line(ink,367,116,637,116,1.3,'#9b9686');
-    ink.font='italic 19px Georgia, serif';ink.fillStyle='#66645a';ink.fillText('полевая запись',384,107);
-    rounded(ink,655,55,43,40,4,'#434842');ink.fillStyle='#e2d9c3';ink.font='bold 28px Arial';ink.fillText('A',665,84);
-    // Broad felt-tip strokes. Slightly imperfect joins let the paper show through.
-    ink.save();ink.transform(1,-.038,-.12,1,7,9);ink.lineCap='round';ink.lineJoin='round';
-    function mark(dx,dy,width,colour){
-      ink.save();ink.translate(dx,dy);ink.lineWidth=width;ink.strokeStyle=colour;
-      ink.beginPath();ink.moveTo(100,77);ink.quadraticCurveTo(127,102,160,119);
-      ink.moveTo(164,69);ink.quadraticCurveTo(127,97,96,124);
-      ink.moveTo(202,74);ink.bezierCurveTo(230,40,302,40,281,73);
-      ink.bezierCurveTo(268,90,231,103,198,122);ink.quadraticCurveTo(236,120,286,118);
-      ink.stroke();ink.restore();
-    }
-    mark(0,0,17,'#292d2b');mark(1,-1.7,11,'rgba(39,44,41,.82)');
-    ink.restore();
-    for(let i=0;i<22500;i++){
-      const x=next()*686+41,y=next()*272+35;
-      ink.fillStyle=i%4?'rgba(91,74,46,.055)':'rgba(244,235,216,.17)';ink.fillRect(x,y,next()*2.2+.4,.55+next()*.8);
-    }
-    ink.restore();
-    rounded(ink,115,171,538,120,53,'#79796b');rounded(ink,118,174,532,114,52,'#202322');
-    rounded(die,116,172,536,118,53,'#666');
-    rounded(ink,123,179,522,103,48,'#3b3e39');
-    for(const cx of [222,546]){
-      for(const [r,col] of [[56,'#1a1b1b'],[54,'#5b5e56'],[51,'#191a19']]){
-        ink.beginPath();ink.arc(cx,239,r,0,2*PI);ink.fillStyle=col;ink.fill();
-      }
-    }
-    // Hairline scratches and wear are sparse, and stay off the legible tape marking.
-    for(let i=0;i<350;i++){
-      const x=next()*W,y=next()*H;
-      if(x>65&&x<320&&y<145)continue;
-      line(ink,x,y,x+2+next()**3*23,y-1-next()*4,.6+next()*.5,'rgba(211,202,182,.18)');
-    }
-    for(const [cx,cy] of [[24,23],[744,23],[23,485],[745,485],[384,422]]){
-      for(const [r,col,val] of [[9,'#171a1a',82],[7,'#737670',145],[5.7,'#7f8178',156]]){
-        for(const [ctx,c] of [[ink,col],[die,'rgb('+[val,val,val]+')']]){
-          ctx.beginPath();ctx.arc(cx,cy,r,0,2*PI);ctx.fillStyle=c;ctx.fill();
-        }
-      }
-      for(const ctx of [ink,die]){
-        ctx.save();ctx.translate(cx,cy);ctx.rotate(cx*.019);
-        line(ctx,-4.8,0,4.8,0,2.1,ctx===ink?'#333735':'#444');
-        line(ctx,0,-3.3,0,3.3,1.8,ctx===ink?'#383c39':'#505050');ctx.restore();
-      }
-    }
-    for(let xx=48;xx<722;xx+=5){
-      if(xx>135&&xx<633)continue;
-      line(ink,xx,367,xx,452,1,'#494c4b');line(die,xx,367,xx,452,1.3,'#8e8e8e');
-    }
-    const height=die.getImageData(0,0,W,H).data,pixels=ink.getImageData(0,0,W,H).data;
-    const normals=normalMap.getContext('2d'),finish=finishMap.getContext('2d');
-    const ni=normals.createImageData(W,H),fi=finish.createImageData(W,H);
-    for(let y=0;y<H;y++)for(let x=0;x<W;x++){
-      const i=(y*W+x)*4,L=x>0?i-4:i,R=x<W-1?i+4:i,U=y>0?i-4*W:i,D=y<H-1?i+4*W:i;
-      const j=next()-.5,dx=(height[L]-height[R])*.020+j*.048,dy=(height[D]-height[U])*.020;
-      const inv=1/Math.hypot(dx,dy,1);
-      ni.data[i]=128+127*dx*inv;ni.data[i+1]=128+127*dy*inv;ni.data[i+2]=128+127*inv;ni.data[i+3]=255;
-      const printed=height[i]>158,metal=height[i]>138&&!printed&&pixels[i]>90;
-      fi.data[i]=255;fi.data[i+1]=(metal?111:printed?194:144)+j*22;fi.data[i+2]=metal?183:3;fi.data[i+3]=255;
-    }
-    normals.putImageData(ni,0,0);finish.putImageData(fi,0,0);
-    function texture(c,color=false){const t=new T.CanvasTexture(c);t.anisotropy=4;if(color)t.colorSpace=T.SRGBColorSpace;return t;}
-    const orm=texture(finishMap),probe=boostEnvironment();
-    const face=new T.MeshStandardMaterial({map:texture(paper,true),roughnessMap:orm,metalnessMap:orm,
-      metalness:1,roughness:1,normalMap:texture(normalMap),normalScale:new T.Vector2(.7,.7),
-      envMap:probe,envMapIntensity:.68});
-    const trim=new T.MeshStandardMaterial({vertexColors:true,roughness:.43,metalness:.14,envMap:probe,envMapIntensity:.72});
-    const materials={face,trim};
-    assets.set(key,materials);return materials;
+    const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;
+    const material=new T.MeshStandardMaterial({map,roughness:.48,metalness:.1,
+      emissive:'#fff2d6',emissiveMap:map,emissiveIntensity:.2});
+    assets.set(key,material);return material;
   }
-  function makeCassette(g,distant){
-    const m=cassetteMaterials(),w=.70,h=.438,depth=.061;
-    function outline(contour,x,y,width,height,r){
-      contour.moveTo(x+r,y);contour.lineTo(x+width-r,y);
-      contour.quadraticCurveTo(x+width,y,x+width,y+r);contour.lineTo(x+width,y+height-r);
-      contour.quadraticCurveTo(x+width,y+height,x+width-r,y+height);contour.lineTo(x+r,y+height);
-      contour.quadraticCurveTo(x,y+height,x,y+height-r);contour.lineTo(x,y+r);contour.quadraticCurveTo(x,y,x+r,y);
-      return contour;
-    }
-    const profile=outline(new T.Shape(),-w/2,-h/2,w,h,.018);
-    const spindleY=.014;
-    for(const x of [-.148,.148]){
-      const hole=new T.Path();hole.absarc(x,spindleY,.045,0,2*PI,true);profile.holes.push(hole);
-    }
-    const window=outline(new T.Path(),-.084,spindleY-.021,.168,.042,.005);
-    profile.holes.push(window);
-    const shell=new T.ExtrudeGeometry(profile,{depth,bevelEnabled:true,bevelSize:.0034,bevelThickness:.0034,
-      bevelSegments:distant?1:3,curveSegments:distant?4:9});
+  function makeDoubleCase(g,distant){
+    const w=.68,h=.39,depth=.139,r=.055,y=-.044;
+    const outline=new T.Shape();
+    const x0=-w/2,x1=w/2,y0=y-h/2,y1=y+h/2;
+    outline.moveTo(x0+r,y0);outline.lineTo(x1-r,y0);outline.quadraticCurveTo(x1,y0,x1,y0+r);
+    outline.lineTo(x1,y1-r);outline.quadraticCurveTo(x1,y1,x1-r,y1);
+    outline.lineTo(x0+r,y1);outline.quadraticCurveTo(x0,y1,x0,y1-r);
+    outline.lineTo(x0,y0+r);outline.quadraticCurveTo(x0,y0,x0+r,y0);
+    const shell=new T.ExtrudeGeometry(outline,{depth,bevelEnabled:true,bevelSize:.014,
+      bevelThickness:.014,bevelSegments:distant?1:2,curveSegments:distant?3:6});
     shell.translate(0,0,-depth/2);
-    const p=shell.attributes.position,n=shell.attributes.normal,uv=shell.attributes.uv;
-    for(let i=0;i<p.count;i++){
-      if(Math.abs(n.getZ(i))>.88)uv.setXY(i,.5+(n.getZ(i)<0?-1:1)*p.getX(i)/w,.5+p.getY(i)/h);
-      else uv.setXY(i,.025+.018*(.5+p.getX(i)/w),.346+.03*p.getZ(i)/depth);
+    const position=shell.attributes.position,uv=shell.attributes.uv;
+    for(let i=0;i<position.count;i++){
+      const sign=position.getZ(i)<0?-1:1;
+      uv.setXY(i,.5+sign*position.getX(i)/w,.5+(position.getY(i)-y)/h);
     }
-    shell.clearGroups();g.add(new T.Mesh(shell,m.face));
-    // The winding window exposes the edges of two tape packs against the back plate.
-    for(const sign of [-1,1]){
-      const z=sign*.008;
-      box(g,'#252621',0,spindleY,z,.174,.049,.004,0,0,0,m.trim);
-      for(const [side,r] of [[-1,.099],[1,.091]]){
-        const x=side*.16;
-        const arc=new T.RingGeometry(r-.016,r,distant?32:72,1,side<0?-.44:PI-.44,.88);
-        primitive(g,arc,'#695443',x,spindleY,sign*.013,1,1,1,0,sign<0?PI:0,0,m.trim);
-      }
-      // The angled bottom guard, head ports and capstan sockets shape an actual cassette silhouette.
-      const apron=new T.Shape();apron.moveTo(-.229,-.212);apron.lineTo(-.198,-.124);
-      apron.quadraticCurveTo(-.196,-.119,-.190,-.119);apron.lineTo(.190,-.119);
-      apron.quadraticCurveTo(.196,-.119,.198,-.124);apron.lineTo(.229,-.212);apron.closePath();
-      const lip=new T.ExtrudeGeometry(apron,{depth:.006,bevelEnabled:true,bevelSize:.002,bevelThickness:.002,bevelSegments:1});
-      primitive(g,lip,'#3b3d3c',0,0,sign*.031,1,1,1,0,sign<0?PI:0,0,m.trim);
-      if(!distant)for(const x of [-.146,-.077,.077,.146]){
-        const diameter=Math.abs(x)>.1?.012:.009;
-        primitive(g,new T.CircleGeometry(diameter,12),'#181b1c',x,-.175,sign*.040,1,1,1,0,sign<0?PI:0,0,m.trim);
-      }
-      for(const x of [-.148,.148]){
-        const hub=new T.RingGeometry(.024,.043,distant?20:36);
-        primitive(g,hub,'#cec8b6',x,spindleY,sign*.018,1,1,1,0,sign<0?PI:0,0,m.trim);
-        for(let i=0;i<6;i++){
-          const a=i*PI/3+.12;
-          box(g,'#bfb9aa',x+.024*Math.cos(a),spindleY+.024*Math.sin(a),sign*.015,.012,.007,.012,0,0,a,m.trim);
-        }
-      }
+    const edge=new T.MeshStandardMaterial({color:'#e4a126',metalness:.17,roughness:.47});
+    g.add(new T.Mesh(shell,[doubleCaseFace(),edge]));
+    for(const side of [-1,1]){
+      box(g,'#965225',side*.129,.174,0,.066,.079,.082,0,0,-side*.22);
+      box(g,'#f1bc32',side*.120,.217,0,.047,.07,.07,0,0,-side*.27);
     }
-    // The joined halves and recessed transport openings are visible on edge.
-    box(g,'#262929',0,h/2+.001,0,w-.032,.003,.004,0,0,0,m.trim);
-    for(const x of [-.14,0,.14])box(g,'#17191a',x,-h/2-.003,0,.075,.002,.033,0,0,0,m.trim);
+    box(g,'#057e76',0,.247,0,.218,.048,.077);
+    if(!distant)box(g,'#39bcac',0,.263,.015,.151,.012,.029);
   }
 
   // The casting is a continuous forged U. The same UV strip follows the iron
@@ -2408,7 +2203,7 @@
         const g=group(null,key+(far?'Far':'Near'));
         switch(type){
           case 'coin':makeSoundCoin(g,far);break;
-          case 'double':makeCassette(g,far);break;
+          case 'double':makeDoubleCase(g,far);break;
           case 'magnet':makeMagnet(g,far);break;
           case 'hooves':makeHooves(g,far);break;
           case 'energy':makeLitCan(g,far);break;

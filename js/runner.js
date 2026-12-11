@@ -2,11 +2,107 @@
   'use strict';
   const T = window.THREE;
   const actors = window.KGActors;
-  let runner;
-  function loadRunnerModels() {
-    const runnerBytes=window.KGModelBytes('KGRunnerGLB');
-    const slideBytes=window.KGModelBytes('KGSliderGLB',runnerBytes);
-    return Promise.all([runnerBytes,slideBytes].map(data=>data.then(bytes=>new T.GLTFLoader().parseAsync(bytes.buffer,''))));
+  const {loadAlternateAsset,loadRunnerModels,runnerSkin}=window.KGCharacterSource;
+  const alternateRunners=new Map();
+  const runnerModels=new Map();
+  const boneName=name=>name.replace(':','');
+
+  function inPlaceClip(template){
+    const clip=template.clone();
+    const hips=clip.tracks.find(track=>track.name.endsWith('Hips.position'));
+    if(!hips)return clip;
+    // These are the heroine's source axes. The game controls forward travel
+    // and jump height, so remove that translation before changing skeleton bases.
+    const [side,height,forward]=hips.values;
+    for(let i=0;i<hips.values.length;i+=3){
+      hips.values[i+2]=clip.name==='surf'?forward:0;
+      if(clip.name==='surf')hips.values[i]=side;
+      if(clip.name==='jump'){
+        hips.values[i]=side;
+        hips.values[i+1]=height;
+      }
+    }
+    return clip;
+  }
+
+  function armJointTip(bone,name){
+    const arm=name.match(/^mixamorig(Left|Right)(Shoulder|Arm|ForeArm|Hand)$/);
+    if(arm){
+      const endpoint={Shoulder:'Arm',Arm:'ForeArm',ForeArm:'Hand',Hand:'HandMiddle1'}[arm[2]];
+      return bone.children.find(child=>boneName(child.name)==='mixamorig'+arm[1]+endpoint);
+    }
+    if(/^mixamorig(Left|Right)Hand(Thumb|Index|Middle|Ring|Pinky)[123]$/.test(name)){
+      return bone.children.find(child=>child.isBone);
+    }
+  }
+
+  function retargetClips(source, target, heightRatio){
+    source.scene.updateMatrixWorld(true);
+    target.updateMatrixWorld(true);
+    const sourceBones=new Map(), basis=new Map();
+    source.scene.traverse(bone=>{if(bone.isBone)sourceBones.set(boneName(bone.name),bone);});
+    target.traverse(bone=>{
+      if(!bone.isBone)return;
+      const name=boneName(bone.name),template=sourceBones.get(name);
+      if(!template)return;
+      const after=template.getWorldQuaternion(new T.Quaternion()).invert()
+        .multiply(bone.getWorldQuaternion(new T.Quaternion()));
+      const sourceTip=armJointTip(template,name);
+      const targetTip=sourceTip&&bone.children.find(child=>boneName(child.name)===boneName(sourceTip.name));
+      if(targetTip&&sourceTip.position.lengthSq()>0&&targetTip.position.lengthSq()>0){
+        // The new character's arms start in a T-pose. Align each limb's
+        // direction in the source joint's frame, while retaining its own length and roll.
+        const sourceAxis=sourceTip.position.clone().normalize();
+        const targetAxis=targetTip.position.clone().normalize().applyQuaternion(after);
+        after.premultiply(new T.Quaternion().setFromUnitVectors(targetAxis,sourceAxis));
+      }
+      const parent=basis.get(boneName(bone.parent.name));
+      const before=parent?.source===template.parent?parent.after.clone().invert():
+        bone.parent.getWorldQuaternion(new T.Quaternion()).invert()
+          .multiply(template.parent.getWorldQuaternion(new T.Quaternion()));
+      basis.set(name,{before,after,source:template,target:bone});
+    });
+    return source.animations.map(template=>{
+      const clip=inPlaceClip(template),tracks=[];
+      for(const track of clip.tracks){
+        const binding=T.PropertyBinding.parseTrackName(track.name);
+        const name=boneName(binding.nodeName),frame=basis.get(name);
+        if(!frame)continue;
+        if(binding.propertyName==='quaternion'){
+          const mapped=new Float32Array(track.values.length),rotation=new T.Quaternion();
+          for(let offset=0;offset<mapped.length;offset+=4){
+            rotation.fromArray(track.values,offset).premultiply(frame.before).multiply(frame.after).normalize().toArray(mapped,offset);
+          }
+          tracks.push(new T.QuaternionKeyframeTrack(frame.target.name+'.quaternion',track.times.slice(),mapped));
+        }else if(name==='mixamorigHips'&&binding.propertyName==='position'){
+          const mapped=new Float32Array(track.values.length),offsetFromBind=new T.Vector3();
+          for(let offset=0;offset<mapped.length;offset+=3){
+            offsetFromBind.fromArray(track.values,offset).sub(frame.source.position).applyQuaternion(frame.before)
+              .multiplyScalar(heightRatio).add(frame.target.position).toArray(mapped,offset);
+          }
+          tracks.push(new T.VectorKeyframeTrack(frame.target.name+'.position',track.times.slice(),mapped));
+        }
+      }
+      return new T.AnimationClip(clip.name,clip.duration,tracks);
+    });
+  }
+
+  function loadAlternateRunner(skin){
+    if(!alternateRunners.has(skin)){
+      const task=Promise.all([runnerSource,loadAlternateAsset(skin)])
+        .then(([[runSource,slideSource],asset])=>{
+          const model=T.cloneSkeleton(asset.scene), slider=T.cloneSkeleton(asset.scene);
+          const height=new T.Box3().setFromObject(model,true).getSize(new T.Vector3()).y;
+          if(height<=0 || !model.getObjectByName('mixamorigHips'))throw Error('Не удалось найти скелет персонажа.');
+          const running={scene:model,animations:retargetClips(runSource,model,height/.97992)};
+          const sliding={scene:slider,animations:retargetClips(slideSource,slider,height/.97992)};
+          const character=createRunner(running,sliding,height,true);
+          character.name=skin===2?'GopnikRunner':'MadkidRunner';
+          runnerModels.set(skin,character);
+        }).catch(error=>{alternateRunners.delete(skin);throw error;});
+      alternateRunners.set(skin,task);
+    }
+    return alternateRunners.get(skin);
   }
   const auraLight = {
     auraUpper: {value:new T.Color(0)},
@@ -422,28 +518,34 @@
       shade(lower,bottom,lowerWeight,1.40,slider.visible?.89:1.36);
     };
   }
-  actors.runnerReady = loadRunnerModels().then(([bundle,slideBundle]) => {
+  function createRunner(bundle,slideBundle,height,retargeted=false){
     const slider = slideBundle.scene;
     slider.name = 'SlideModel';
     slider.rotation.y = Math.PI;
-    slider.scale.setScalar(1.76/.97992);
+    slider.scale.setScalar(1.76/height);
     slider.visible = false;
     slider.traverse(prepareRunnerMesh);
-    const surf = slideBundle.animations.find(clip => clip.name === 'surf');
-    const hips = surf.tracks.find(track => track.name.endsWith('Hips.position'));
-    for (let i=0; i<hips.values.length; i+=3) {
-      hips.values[i] = hips.values[0];
-      hips.values[i+2] = hips.values[2];
-    }
+    const surfTemplate=slideBundle.animations.find(clip=>clip.name==='surf');
+    const surf=retargeted?surfTemplate.clone():inPlaceClip(surfTemplate);
     const slideMixer = new T.AnimationMixer(slider);
     const slideAction = slideMixer.clipAction(surf);
     slideAction.play();
     // Ground offsets sampled from the skinned mesh across the supplied clip.
-    const slideLift = [-0.0629,-0.0624,-0.0632,-0.0642,-0.0651,-0.0648,-0.0642,-0.0639,-0.0636,-0.064,-0.0644,-0.0643,-0.0636,-0.0627,-0.062,-0.0618,-0.062,-0.0624,-0.0627,-0.0626,-0.0625,-0.0625,-0.0623,-0.0623,-0.0626,-0.0629,-0.063,-0.0631,-0.0632,-0.0636,-0.0648,-0.0656,-0.0658,-0.0662,-0.0663,-0.0656,-0.0649,-0.0644,-0.0641,-0.0642,-0.0646,-0.065,-0.0652,-0.0656,-0.066,-0.0663,-0.0663,-0.066,-0.0657];
+    let slideLift = [-0.0629,-0.0624,-0.0632,-0.0642,-0.0651,-0.0648,-0.0642,-0.0639,-0.0636,-0.064,-0.0644,-0.0643,-0.0636,-0.0627,-0.062,-0.0618,-0.062,-0.0624,-0.0627,-0.0626,-0.0625,-0.0625,-0.0623,-0.0623,-0.0626,-0.0629,-0.063,-0.0631,-0.0632,-0.0636,-0.0648,-0.0656,-0.0658,-0.0662,-0.0663,-0.0656,-0.0649,-0.0644,-0.0641,-0.0642,-0.0646,-0.065,-0.0652,-0.0656,-0.066,-0.0663,-0.0663,-0.066,-0.0657];
+
+    if(retargeted){
+      // Recompute the ground clearance of the shared surf animation for these legs and shoes.
+      const bounds=new T.Box3();
+      slideLift=Array.from(slideLift,(_,index)=>{
+        slideAction.time=Math.min(surf.duration-.00001,surf.duration*index/(slideLift.length-1));
+        slideMixer.update(0);
+        return -bounds.setFromObject(slider,true).min.y;
+      });
+    }
 
     const model = bundle.scene;
     model.rotation.y = Math.PI;
-    model.scale.setScalar(1.76 / .97992);
+    model.scale.setScalar(1.76 / height);
     model.traverse(prepareRunnerMesh);
     const holder = new T.Group();
     holder.add(model,slider);
@@ -468,13 +570,8 @@
     holder.userData.updateBuffEffects=makeBuffEffects(holder,model,slider,wornHooves);
     const mixer = new T.AnimationMixer(model);
     const actions = {};
-    for (const clip of bundle.animations.filter(c => c.name !== 'slide')) {
-      // The game advances the runner and supplies the vertical jump trajectory.
-      const hips = clip.tracks.find(track => track.name.endsWith('Hips.position'));
-      for (let i=0; i<hips.values.length; i+=3) {
-        hips.values[i+2] = 0;
-        if (clip.name === 'jump') { hips.values[i] = hips.values[0]; hips.values[i+1] = hips.values[1]; }
-      }
+    for (const template of bundle.animations.filter(c => c.name !== 'slide')) {
+      const clip=retargeted?template.clone():inPlaceClip(template);
       if(clip.name==='run')closeRunCycle(clip);
       actions[clip.name] = mixer.clipAction(clip);
     }
@@ -577,10 +674,23 @@
       }
     };
     holder.userData.updateSpeedTrail=makeSpeedTrail(holder,model);
-    runner = holder;
+    return holder;
+  }
+
+  const runnerSource=loadRunnerModels();
+  actors.runnerReady=runnerSource.then(([runSource,slideSource])=>{
+    const running={scene:T.cloneSkeleton(runSource.scene),animations:runSource.animations};
+    const sliding={scene:T.cloneSkeleton(slideSource.scene),animations:slideSource.animations};
+    runnerModels.set(1,createRunner(running,sliding,.97992));
   });
+  actors.prepareRunner=variant=>{
+    const skin=runnerSkin(variant);
+    return skin===1?actors.runnerReady:loadAlternateRunner(skin);
+  };
+  actors.shopModel=window.KGCharacterSource.shopModel;
   const person = actors.person, pose = actors.pose;
-  actors.person = (role, variant) => role === 'runner' ? runner : person(role, variant);
-  actors.pose = (actor, t, state, amount) => actor === runner
-    ? runner.userData.animateRunner(t,state,amount) : pose(actor,t,state,amount);
+  actors.person = (role, variant) => role === 'runner'
+    ? runnerModels.get(runnerSkin(variant)) : person(role,variant);
+  actors.pose = (actor,t,state,amount) => actor?.userData.animateRunner
+    ? actor.userData.animateRunner(t,state,amount) : pose(actor,t,state,amount);
 })();

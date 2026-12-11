@@ -4,7 +4,7 @@
   aspect-ratio:1672/941;isolation:isolate;
   background:url("assets/art/graffiti-base.webp") center / 100% 100% no-repeat;
 }
-.poster-title,.ink-link {
+.poster-title {
   position:absolute;margin:0;padding:0;
   left:calc(var(--x)*100%/1672);top:calc(var(--y)*100%/941);
   width:calc(var(--w)*100%/1672);height:calc(var(--h)*100%/941);
@@ -31,6 +31,19 @@
 .ink-link:disabled {cursor:wait;}
 .poster-sound {position:absolute;top:max(10px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));width:37px;height:37px;background:#121110cf;border:1px solid #e8dfc98c;color:#eee3c5;}
 .poster-sound:hover {border-color:#ffe722;color:#ffe722;}
+.poster-menu {
+  position:absolute;inset:57.5% 48.8% 2.8% 4%;display:grid;
+  grid-template-rows:minmax(44px,1.55fr) repeat(3,minmax(44px,1fr));
+  gap:clamp(2px,.36dvh,6px);
+}
+.poster-menu .ink-link {
+  position:relative;display:grid;place-items:center;
+  width:100%;height:100%;min-width:0;padding:0;container-type:size;
+}
+.poster-menu .ink-secondary img {
+  position:absolute;inset:14% 9%;width:82%;height:72%;object-fit:contain;object-position:center;
+}
+.shop-entry:disabled {opacity:.55;}
 .poster-home #error {position:absolute;bottom:2%;left:3%;z-index:5;max-width:min(420px,90%);}
 @keyframes marker-write {
   0% {clip-path:polygon(0 0,0 0,0 20%,0 35%,0 52%,0 73%,0 88%,0 100%,0 100%);}
@@ -49,8 +62,9 @@
   .poster-title {animation:marker-write .78s cubic-bezier(.28,.65,.24,1) both;}
   .poster-title img {animation:press-register 6.4s 1.3s infinite;}
   .ink-play {animation:marker-write .42s .42s cubic-bezier(.2,.68,.22,1) backwards;}
-  .ink-records {animation:paste-in .25s .56s backwards;}
-  .ink-settings {animation:paste-in .25s .63s backwards;}
+  .shop-entry {animation:paste-in .21s .56s backwards;}
+  .ink-records {animation:paste-in .25s .62s backwards;}
+  .ink-settings {animation:paste-in .25s .68s backwards;}
   .ink-play:disabled::after {content:"";position:absolute;left:8%;bottom:22%;width:30%;height:3px;background:#ffe421;animation:poster-load 1.1s ease-in-out infinite alternate;}
 }
 @keyframes poster-load {to{translate:175% 0;}}
@@ -61,22 +75,19 @@
     background:url("assets/art/graffiti-base.webp") 83% 5% / auto 115% no-repeat;
     mask-image:linear-gradient(to bottom,#000 76%,transparent);
   }
-  .poster-title,.ink-link {height:auto;}
-  .poster-title {left:4%;top:34%;width:min(89%,65vh);}
-  .ink-play {left:5%;top:65%;width:min(87%,58vh);}
-  .ink-records {left:12%;top:78.5%;width:min(46%,31vh);}
-  .ink-settings {left:12%;top:87%;width:min(57%,37vh);}
-  .ink-link {min-height:44px;}
-  .poster-home img {height:auto;}
+  .poster-title {height:auto;left:50%;width:min(89%,65dvh);translate:-50% 0;
+    top:min(34%,calc(min(58%,100% - 199px) - min(48vw,35dvh) - 7px));}
+  .poster-menu {inset:min(58%,calc(100% - 199px)) max(6%,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(6%,env(safe-area-inset-left));}
   .ink-play:disabled #play-label {font-size:clamp(17px,5vw,25px);}
+}
+@media (min-aspect-ratio:1/1) and (max-height:490px) {
+  .poster-title {--y:20;--w:667;--h:360;}
+  .poster-menu {top:max(42%,calc(100% - 194px));bottom:2.8%;grid-template-rows:repeat(4,minmax(0,1fr));}
 }
 @media(prefers-reduced-motion:reduce){.poster-home *,.poster-home *::after{transition:none!important;animation:none!important;}}
 .poster-title {--x:13;--y:46;--w:923;--h:498;}
-.ink-play {--x:12;--y:559;--w:703;--h:181;}
-.ink-records {--x:132;--y:703;--w:332;--h:81;}
-.ink-settings {--x:127;--y:788;--w:409;--h:91;}
 
-.ink-art {display:block;position:relative;width:100%;transition:transform 150ms cubic-bezier(.2,.8,.25,1),filter 140ms;}
+.ink-art {display:block;position:relative;width:min(100cqw,382cqh);aspect-ratio:703/181;transition:transform 150ms cubic-bezier(.2,.8,.25,1),filter 140ms;}
 .ink-art .ink-arrow {position:absolute;left:9.53058%;top:20.99448%;width:9.24609%;height:auto;}
 .ink-play.ink-link img {transform:none;filter:none;}
 @media (hover:hover) {

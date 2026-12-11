@@ -1,0 +1,6 @@
+Coin pickup: Coin5.mp3, unchanged recording from coinsounds.zip
+Author: Enci23
+Source: https://opengameart.org/content/coin-sounds-1
+Download: https://opengameart.org/sites/default/files/coinsounds.zip
+License: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+Stored as base64 in short-cues.js for offline file:// playback.
