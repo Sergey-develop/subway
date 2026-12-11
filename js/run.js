@@ -618,6 +618,9 @@
       const autoEconomy = cfg.quality === 'auto';
       film?.setQuality(autoEconomy ? 'low' : cfg.quality);
       city.reflections.setQuality(cfg.quality);
+      // The extra fixtures only light the club. Keep the shader light count
+      // stable throughout the route and reserve the full set for High.
+      for(const {light,roomOnly} of stationLights)light.visible=!roomOnly||cfg.quality==='high';
       if(renderer.shadowMap&&sun.shadow){
         renderer.shadowMap.enabled=cfg.quality==='high';sun.castShadow=renderer.shadowMap.enabled;
         lastShadow=-Infinity;sun.shadow.needsUpdate=true;
@@ -706,7 +709,7 @@
       await waitFor(actors.prepareRunner(cfg.skin),90000,'Не завершилась загрузка персонажа.');
       pickRunner();
       // The map initially shows distance zero, which is not the starting station.
-      city.update(COURSE_START,0,0);
+      city.update(COURSE_START,0,0,cfg.quality!=='high'&&worldModule.underground(COURSE_START)>.995);
       if(pickupLights&&!pickupLights.instanceColor)pickupLights.setColorAt(0,pickupColors.coin);
       const samples=new T.Group();
       // Build expensive prop templates once. Additional copies share their buffers
@@ -1149,7 +1152,8 @@
       daylight=(1-room)*(1-stationDark)*(1-underground);
       renderer.toneMappingExposure=1+.20*daylight;
       callbacks.onListen?.(origin+px,py+(slide>0?.83:1.60),position,0,room,stats.clubGain);
-      city.update(position,dt,clock);
+      const metroDetail=stationDark>.995 && cfg.quality!=='high';
+      city.update(position,dt,clock,metroDetail);
       traffic.pose(position,clock,alpha);
       let soundingBus=null, busPosition=null;
       if (mode==='running' && callbacks.onBusSound && city.parkedBus?.parent?.parent) {
@@ -1366,6 +1370,7 @@
         scene.fog.color.copy(sunsetFog).lerp(tunnelFog,underground).lerp(roomFog,room).lerp(streetFog,daylight).lerp(vaporHaze,.51*haze);
         scene.fog.near=mix(40,23,underground)-11*haze;
         scene.fog.far=mix(127,90,underground)-35*haze;
+        if(cfg.quality!=='high')scene.fog.far-=18*smooth(clamp((stationDark-.7)/.3,0,1));
       }
       if(scene.background?.isColor)scene.background.copy(sunsetSky).lerp(tunnelSky,underground).lerp(streetSky,daylight);
       hemi.color?.copy(skyLight).lerp(hallLight,underground).lerp(roomSky,room).lerp(duskFill,daylight);
@@ -1385,11 +1390,11 @@
       const lapBase=Math.floor(position/worldModule.period)*worldModule.period;
       const course=position-lapBase;
       for(const {light,side,fixtures,roomOnly} of stationLights){
+        if(!light.visible)continue;
         if(course>62&&course<164){
           const focus=course+3;
           const fixture=fixtures.reduce((best,next)=>Math.abs(next.at-focus)<Math.abs(best.at-focus)?next:best);
           const fixtureAt=lapBase+fixture.at;
-          light.visible=true;
           light.position.set(fixture.x+drift(fixtureAt),fixture.y,position-fixtureAt);
           light.color.setHex(fixture.color);
           light.distance=fixture.range;
@@ -1401,7 +1406,6 @@
           continue;
         }
         // Keep shader light counts stable across club thresholds.
-        light.visible=true;
         if(roomOnly){light.intensity=0;continue;}
         light.distance=14;
         light.color.setHex(side<0?0xffcb9b:0xb9d7ff);

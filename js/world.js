@@ -3456,7 +3456,7 @@
       slot.node=null;
       occupied.delete(slot);
     }
-    function update(distance,dt,time){
+    function update(distance,dt,time,metroDetail=false){
       const p=layoutPhase(distance),origin=roadLine(distance);
       const outside=(p<metro.entry||p>=metro.exit)&&(p<clubRoom.entrance-2||p>clubRoom.exit+2);
       const sceneMotion=settings.motion&&!reducedClubMotion?.matches;
@@ -3483,6 +3483,7 @@
       sky.userData.skyPlane.rotation.y=sky.userData.bearing;
       sky.userData.skyline.position.x=-origin;
       const surfaceVisible=!(p>metro.lower+26&&p<metro.upper-26);
+      distantTunnel.position.z=metroDetail?-76:-98.5;
       const farAt=p-distantTunnel.position.z,farBlend=clamp((metro.upper-12-farAt)/18,0,1);
       distantTunnel.visible=farAt>metro.lower+4&&farBlend>0;
       if(distantTunnel.visible){
@@ -3503,7 +3504,9 @@
         // Pick the closest occurrence to the centre of the visible window.
         const turn=Math.round((distance+43-chunk.s)/period);
         const delta=distance-(chunk.s+turn*period);
-        const visible=delta>=-124 && delta<32;
+        // A bay extends beyond its anchor. Leave room for that geometry and
+        // the trailing camera behind the fog wall before dropping a chunk.
+        const visible=delta>=-(metroDetail?88:124) && delta<32;
         if(chunk.updateWind)chunk.updateWind(time,outside&&delta>=-62&&delta<26,sceneMotion);
         if(visible && !chunk.group.parent)scene.add(chunk.group);
         if(!visible && chunk.group.parent)scene.remove(chunk.group);
@@ -3539,7 +3542,7 @@
             if(slot.node)releaseActor(slot);
             continue;
           }
-          if(!slot.node)attachActor(slot,chunk.group);
+          if(!slot.node){attachActor(slot,chunk.group);slot.poseTick=undefined;}
           if(slot.role==='walkingShopper'){
             walkShopper(slot,chunk.s,time,actors);
             continue;
@@ -3561,7 +3564,12 @@
             performance(slot.node.userData.joints,t);
             const accessory=global.KGVenues.workAccessory(slot.node.userData.joints,slot.action);
             if(accessory)accessory.visible=false;
-          }else if(rel>-32)actors.pose(slot.node,time+slot.variant*1.7,strolling?'walk':eventStrength>0&&slot.action!=='exit'?slot.action:'idle',1);
+          }else if(rel>-32){
+            const poseTick=metroDetail&&rel<-17?Math.floor(time*24+slot.variant*.43):null;
+            if(poseTick===null || slot.poseTick!==poseTick)
+              actors.pose(slot.node,time+slot.variant*1.7,strolling?'walk':eventStrength>0&&slot.action!=='exit'?slot.action:'idle',1);
+            slot.poseTick=poseTick;
+          }
           if(slot.action==='sit')global.KGVenues.seat(slot.node,time);
         }
         const resident=chunk.resident;if(!resident)continue;
