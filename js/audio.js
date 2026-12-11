@@ -57,6 +57,10 @@ window.KGAudio = (() => {
       if (!context) {
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return;
+        // Use the media audio session on Safari, including in Silent Mode.
+        try {
+          if (navigator.audioSession) navigator.audioSession.type = 'playback';
+        } catch { /* Older browsers use their default audio session. */ }
         context = new AC(); master = context.createGain(); music = context.createGain();
         fx = context.createGain(); background=context.createGain();
         musicMix=context.createGain();
@@ -73,7 +77,7 @@ window.KGAudio = (() => {
         clubLevel=context.createGain();clubLevel.gain.value=0;clubLevel.connect(master);
         volumes();
       }
-      if (context.state === 'suspended' || context.state === 'interrupted') {
+      if (context.state !== 'running' && context.state !== 'closed') {
         context.resume().catch(()=>{});
       }
       // Start a silent buffer inside the gesture, before asynchronous asset loading.
@@ -85,8 +89,8 @@ window.KGAudio = (() => {
       primed=true;
     } catch { /* Audio availability is independent of the run. */ }
   }
-  // Retry on later gestures too, including after a phone call or screen lock.
-  for (const name of ['pointerdown','touchend','click','keydown']) {
+  // A tap's click carries user activation in Safari. A touch pointerdown can arrive before it.
+  for (const name of ['click','keydown']) {
     document.addEventListener(name,unlock,{capture:true,passive:true});
   }
   document.addEventListener('visibilitychange',()=>{
