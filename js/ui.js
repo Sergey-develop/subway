@@ -208,11 +208,58 @@
     });
     return table;
   }
+  function nicknameForm(onSaved){
+    const form=node('form','nickname-form');
+    const label=node('label','settings-row','Ник в общем рейтинге');
+    const input=node('input','nickname-input');
+    input.type='text';input.maxLength=24;input.required=true;
+    input.autocomplete='nickname';input.placeholder='Введите ник';
+    try{input.value=localStorage.getItem('kgrun.nickname')||'';}catch{}
+    label.append(input);
+    const feedback=node('p','nickname-status');
+    feedback.setAttribute('role','status');
+    const saveName=node('button','primary','Сохранить ник');
+    saveName.type='submit';
+    form.append(label,saveName,feedback);
+    form.addEventListener('submit',async event=>{
+      event.preventDefault();
+      if(saveName.disabled)return;
+      const nickname=input.value.trim();
+      if(!nickname){
+        feedback.textContent='Введите ник от 1 до 24 символов.';
+        input.focus();
+        return;
+      }
+      saveName.disabled=true;feedback.textContent='Сохранение…';
+      try{
+        await window.KGLeaderboard.setNickname(nickname);
+        input.value=nickname;
+        feedback.textContent='Ник сохранён';
+        onSaved?.(nickname);
+      }catch{
+        feedback.textContent='Не удалось сохранить ник. Попробуйте ещё раз.';
+      }finally{saveName.disabled=false;}
+    });
+    return form;
+  }
   function recordScreen(){
     const body=node('div','records-board');
     const tabs=node('div','ranking-tabs');tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Вид рейтинга');
     const status=node('p','ranking-status');
     status.setAttribute('role','status');
+    const header=node('div','ranking-header');
+    const profile=node('details','ranking-profile');
+    const profileTitle=node('summary','','Задать ник');
+    let sharedOffset=0;
+    const profileForm=nicknameForm(nickname=>{
+      profileTitle.textContent='Изменить ник · '+nickname;
+      if(body.isConnected&&selected)showShared(sharedOffset);
+    });
+    const savedNickname=profileForm.querySelector('input').value;
+    profile.open=!savedNickname;
+    if(savedNickname)profileTitle.textContent='Изменить ник · '+savedNickname;
+    profile.append(profileTitle,profileForm);
+    header.append(profile,status);
     const viewport=node('div','ranking-viewport');
     const content=node('div','ranking-content');
     content.tabIndex=0;
@@ -221,7 +268,7 @@
     let revision=0, selected, incoming, outgoing;
     const sharedTab=button('Общий рейтинг','ranking-button',()=>showShared(0));
     const personalTab=button('Мои забеги','ranking-button',showPersonal);
-    tabs.append(sharedTab,personalTab);viewport.append(content);body.append(tabs,status,viewport);
+    tabs.append(sharedTab,personalTab);viewport.append(content);body.append(tabs,header,viewport);
     function replaceResults(direction,...children){
       incoming?.cancel();
       if(content.firstChild || !direction || reducedMotion.matches){
@@ -250,6 +297,7 @@
     function select(shared){
       const direction=selected===undefined||selected===shared?0:shared?-1:1;
       selected=shared;
+      profile.hidden=!shared;
       tabs.dataset.selected=shared?'shared':'personal';
       sharedTab.setAttribute('aria-pressed',String(shared));
       personalTab.setAttribute('aria-pressed',String(!shared));
@@ -273,6 +321,7 @@
       replaceResults(direction,empty);
     }
     async function showShared(offset){
+      sharedOffset=offset;
       const request=++revision,direction=select(true);
       status.textContent='Загружаем рейтинг…';
       replaceResults(direction);
@@ -484,17 +533,7 @@
       readout(); section.append(row);
     }
     const profile=group('Игрок');
-    const label=node('label','settings-row','Ник в общем рейтинге');
-    const input=node('input','nickname-input');input.type='text';input.maxLength=24;
-    input.value=localStorage.getItem('kgrun.nickname')||'';input.placeholder='Введите ник';
-    input.setAttribute('aria-label','Ник в общем рейтинге');label.append(input);profile.append(label);
-    const feedback=node('p','nickname-status');feedback.setAttribute('role','status');
-    const saveName=button('Сохранить ник','primary',async()=>{
-      saveName.disabled=true;feedback.textContent='Сохранение…';
-      try{await window.KGLeaderboard.setNickname(input.value);feedback.textContent='Ник сохранён';}
-      catch(error){feedback.textContent='Не удалось сохранить. Введите ник от 1 до 24 символов и проверьте соединение.';}
-      finally{saveName.disabled=false;}
-    });profile.append(saveName,feedback);
+    profile.append(nicknameForm());
     const sound=group('Аудио');
 
     field(sound,'sound','Звук','checkbox');

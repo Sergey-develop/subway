@@ -141,6 +141,25 @@
   grid-template-rows: auto auto minmax(0, 1fr);
 }
 #veil #panel[data-panel="records"] .ranking-tabs { margin-bottom: 0; }
+#panel .ranking-profile {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+#panel .ranking-profile summary {
+  padding: 4px 0;
+  color: var(--signal);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+#panel .ranking-profile .nickname-form {
+  display: grid;
+  gap: 7px;
+}
+#panel .ranking-profile .nickname-input { min-width: 0; width: 100%; }
+#panel .ranking-profile .nickname-status { margin: 0; }
+#panel .ranking-profile .nickname-status:empty { display: none; }
 #veil #panel[data-panel="records"] .ranking-status {
   display: flex;
   align-items: center;

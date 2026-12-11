@@ -55,7 +55,7 @@
     const nickname=name.trim();
     if(!nickname||Array.from(nickname).length>24)throw Error('Введите ник от 1 до 24 символов');
     await request('/runs',{nickname,profileOnly:true});
-    localStorage.setItem('kgrun.nickname',nickname);
+    try{localStorage.setItem('kgrun.nickname',nickname);}catch{}
   }
   window.KGLeaderboard={load,sync,setNickname};
 })();
