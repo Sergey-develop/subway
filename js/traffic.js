@@ -472,7 +472,7 @@
       bank.section(0,0,-6,1,6,0);bank.finish();
       inside.uniforms.strength.value=.95;
       try{
-        if(film)film.draw(scene,probe,0,.6,false,drawForeground);
+        if(film)film.draw(scene,probe,0,drawForeground);
         else {renderer.render(scene,probe);drawForeground(renderer,scene,probe);}
       }finally{bank.begin(0,cars,1,-1);bank.finish();reset();}
     }

@@ -36,22 +36,8 @@
   const finish=`
     uniform sampler2D sceneLight, nearGlow, farGlow;
     uniform vec2 inkStep;
-    uniform float underground, daylight, speedEffect, speedHorizon, energyBoost, effectClock;
+    uniform float underground, daylight;
     varying vec2 uvScreen;
-    vec3 boostTrails(vec3 sharp){
-      vec2 ray=uvScreen-vec2(.5,speedHorizon);
-      float radius=length(ray*vec2(2.,1.24));
-      float edge=speedEffect*smoothstep(.40,.98,radius);
-      if(edge<.006)return sharp;
-      float angle=atan(ray.y,ray.x);
-      float lane=floor((angle+3.141593)*48.);
-      float seed=fract(sin(lane*127.1)*43758.5453);
-      float thin=pow(max(0.,cos(angle*96.)),28.);
-      float dash=smoothstep(.72,.93,fract(radius*1.7-effectClock*(1.8+seed)));
-      float trails=thin*dash*smoothstep(.42,1.05,radius)*energyBoost;
-      return sharp+vec3(.62,.79,1.)*trails*.65;
-
-    }
     void main(){
       vec3 c=texture2D(sceneLight,uvScreen).rgb;
       float ink=0.;
@@ -71,7 +57,6 @@
         ink=smoothstep(.2,.8,contrast)*daylight*.64;
         #endif
       }
-      if(energyBoost>0. && speedEffect>.006)c=boostTrails(c);
       #ifdef CITY_BLOOM
       if(daylight<.999){
         vec3 tight=texture2D(nearGlow,uvScreen).rgb;
@@ -127,7 +112,7 @@
       }
       grade=material(finish,{sceneLight:{value:worldTarget.texture},nearGlow:{value:soft?.texture||null},
         farGlow:{value:wide?.texture||null},underground:{value:0},
-        daylight:{value:0},speedEffect:{value:0},speedHorizon:{value:.65},energyBoost:{value:0},effectClock:{value:0},inkStep:{value:new T.Vector2()}},true);
+        daylight:{value:0},inkStep:{value:new T.Vector2()}},true);
       if(useBloom())grade.defines={CITY_BLOOM:1};
       triangle=new T.BufferGeometry();
       triangle.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3));
@@ -168,7 +153,7 @@
       blur.uniforms.stepUV.value.set(x/from.width,y/from.height);
       pass(blur,into);
     }
-    function draw(scene,camera,underground,clock,motion,afterScene,daylight=0,speedEffect=0,speedHorizon=.65,energyBoost=0){
+    function draw(scene,camera,underground,afterScene,daylight=0){
       prepare();resize();
       renderer.setRenderTarget(worldTarget);
       renderer.render(scene,camera);
@@ -188,10 +173,6 @@
       }
       grade.uniforms.underground.value=underground;
       grade.uniforms.daylight.value=daylight;
-      grade.uniforms.speedEffect.value=motion?speedEffect:0;
-      grade.uniforms.speedHorizon.value=speedHorizon;
-      grade.uniforms.energyBoost.value=motion?energyBoost:0;
-      grade.uniforms.effectClock.value=clock;
       pass(grade,null);
     }
     function sceneTarget(){

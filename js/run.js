@@ -568,7 +568,7 @@
     }
     const pickupColors = {
       coin:new T.Color(0xebbc78),energy:new T.Color(0x5aeedb),magnet:new T.Color(0xcd8077),
-      hooves:new T.Color(0xc8afa0),double:new T.Color(0xb7bdc8)
+      hooves:new T.Color(0x71e8da),double:new T.Color(0xe4cf8a)
     };
     const cops = [];
     const pursuitPaths=[{},{}];
@@ -581,7 +581,7 @@
     let scoreFloat, combo, heat, invincible, cameraHit, caughtTime, million,arrestCatcher;
     let supportY, cameraBase, cameraX, chaseDepth, lastZone, lastStats, actionBuffer;
     let cameraLensY=null;
-    let speedFov=0, speedEffect=0, energyBoost=0, landingSpeed=0, landingDepth=0, landingAt=-Infinity;
+    let speedFov=0, energyBoost=0, landingSpeed=0, landingDepth=0, landingAt=-Infinity;
     let stride=0,renderDistance=COURSE_START;
     let poseFrame=-1, poseAction='', poseTime=0, poseAmount=0;
     const previousStep={distance:0,x:0,y:0,time:0,stride:0};
@@ -791,7 +791,7 @@
       px = vy = slide = clock = scoreFloat = heat = invincible = 0;
       combo = cameraHit = caughtTime = cameraX = lastStats = actionBuffer = 0;
       arrestCatcher=null;
-      speedFov=speedEffect=energyBoost=landingSpeed=landingDepth=0;landingAt=-Infinity;
+      speedFov=energyBoost=landingSpeed=landingDepth=0;landingAt=-Infinity;
       launchSpeed=JUMP_SPEED;trafficFall=false;deckSupport=null;carSlow=grazeTime=0;traffic.reset();
       chaseDepth = mix(3.35,2.50,narrow); underground = worldModule.underground?.(position)??1;
       for(const path of pursuitPaths)Object.assign(path,{bus:null,lift:0,fall:0});
@@ -1287,9 +1287,6 @@
       const showBoostLines=speedFX&&stats.buffs.energy>0;
       runner.userData.updateSpeedTrail?.(dt,energyBoost,showBoostLines&&runAction==='run',!showBoostLines,position);
       const steer=clamp((LANES[lane]-px)/1.8,-1,1);
-      const naturalEffect=Math.pow(clamp((pace-.035)/.76,0,1),.78);
-      const targetEffect=Math.max(naturalEffect,1.35*energyBoost);
-      speedEffect=speedFX?approach(speedEffect,targetEffect,energyBoost>.05?9:5,dt):0;
       speedStreaks.visible=showBoostLines&&energyBoost>.006;
       if(speedStreaks.visible){
         const uniforms=speedStreaks.material.uniforms;
@@ -1451,12 +1448,7 @@
     function drawFrame(){
       const at=renderDistance;
       city.reflections.draw(renderer,camera,at,ground,daylight);
-      if(film){
-        const motion=motionOK();
-        const strength=mode==='running'&&motion?speedEffect:0;
-        const horizonNdc=Math.tan(mix(.173,.276,narrow))/Math.tan(camera.fov*Math.PI/360);
-        film.draw(scene,camera,underground,clock,motion,traffic.drawForeground,daylight,strength,.5+.5*horizonNdc,energyBoost);
-      }
+      if(film)film.draw(scene,camera,underground,traffic.drawForeground,daylight);
       else {renderer.render(scene,camera);traffic.drawForeground(renderer,scene,camera);}
     }
     function frame(stamp) {
