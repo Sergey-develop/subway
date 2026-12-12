@@ -106,6 +106,9 @@
   function loadScript(src) {
     if(!scriptCache.has(src)){
       const sc=document.createElement('script');
+      // Fetch concurrently, but execute the data files in their declared order.
+      // The chase loop extends the cue table created by the preceding script.
+      sc.async=false;
       const task=deadline(new Promise((resolve,reject)=>{
         sc.onload=resolve;
         sc.onerror=()=>reject(new Error('Файл игры не открылся — '+src+'.'));

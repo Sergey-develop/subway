@@ -328,7 +328,10 @@
           for(let i=0;i<packed.length;i++)packed[i]=Math.round(normals.array[i]*127);
           g.setAttribute('normal',new T.BufferAttribute(packed,3,true));
         }
-        group.add(new T.Mesh(g,m));
+        const mesh=new T.Mesh(g,m);
+        mesh.userData.bakedSurface=true;
+        mesh.matrixAutoUpdate=false;
+        group.add(mesh);
       });
       this.bins.clear();
     }
@@ -348,9 +351,9 @@
     const lit=opts=>new T.MeshLambertMaterial(Object.assign({vertexColors:true,side:T.DoubleSide},opts));
     const basic=opts=>new T.MeshBasicMaterial(Object.assign({vertexColors:true,side:T.DoubleSide},opts));
     const mats={
-      solid:lit(), light:basic(), road:lit({map:pavement(33,false)}), tile:lit({map:pavement(29,true)}),
-      brick:lit({map:brickMap()}),facades:[], signs:new Map()
+      solid:lit(), light:basic(), tile:lit({map:pavement(29,true)}),facades:[], signs:new Map()
     };
+    if(!global.KGCityMasonry.brick)mats.brick=lit({map:brickMap()});
     const undergroundArt=global.KGMetroArt||{};
     function subwaySurface(key,fallback,repeat,glow) {
       const material=lit({map:fallback,emissive:glow});
@@ -530,7 +533,7 @@
   }
   function makeSky(scene,surfaces) {
     const material=new T.MeshBasicMaterial({map:panorama||null,color:panorama?0xffffff:0x858ac7,
-      side:T.BackSide,depthTest:false,depthWrite:false,toneMapped:false,fog:false});
+      side:T.BackSide,depthWrite:false,toneMapped:false,fog:false});
     // Remove camera translation so the panorama stays at infinity during jumps and lane changes.
     material.onBeforeCompile=shader=>{
       shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>',`
@@ -540,8 +543,9 @@
         gl_Position.z = gl_Position.w;
       `);
     };
-    const group=new T.Group(),bg=new T.Mesh(new T.SphereGeometry(1,80,40),material);
-    bg.frustumCulled=false;bg.renderOrder=-1000;group.add(bg);scene.add(group);
+    const group=new T.Group(),bg=new T.Mesh(new T.SphereGeometry(1,48,24),material);
+    // At far depth the panorama only shades pixels left uncovered by the city.
+    bg.frustumCulled=false;bg.renderOrder=1000;group.add(bg);scene.add(group);
     group.userData.skyPlane=bg;
     group.userData.bearing=0;
     bg.rotation.y=group.userData.bearing;
@@ -3173,8 +3177,15 @@
     const p=coursePhase(s)-(at+addedLength);
     return p-Math.round(p/courseLength)*courseLength;
   }
-  const courseTurnstile=s=>Math.min(...allGateRows.map(at=>Math.abs(physicalGateOffset(s,at))));
-  const coursePassage=s=>passageGateRows.map(at=>physicalGateOffset(s,at)).reduce((a,b)=>Math.abs(a)<=Math.abs(b)?a:b);
+  function courseTurnstile(s){
+    let nearest=Infinity;
+    for(const at of allGateRows)nearest=Math.min(nearest,Math.abs(physicalGateOffset(s,at)));
+    return nearest;
+  }
+  function coursePassage(s){
+    const entry=physicalGateOffset(s,passageGateRows[0]),exit=physicalGateOffset(s,passageGateRows[1]);
+    return Math.abs(entry)<=Math.abs(exit)?entry:exit;
+  }
 
   function parkWalk(b,m,s,extended=false){
     const surfaces=landscapeSurfaces(m),granite=parkGranite(m);
@@ -3410,22 +3421,85 @@
     m.posters=new T.MeshLambertMaterial({map:posterTexture(),side:T.DoubleSide,vertexColors:true});
     return m;
   }
+
+  // Draw contiguous blocks of the same opaque surface together. Keep the
+  // index range for each block so the ends of the streaming window still clip.
+  function mergeSurfaces(entries,firstBlock){
+    const first=entries[0].mesh,geometry=new T.BufferGeometry();
+    const vertices=entries.reduce((n,e)=>n+e.mesh.geometry.attributes.position.count,0);
+    const indices=entries.reduce((n,e)=>n+e.mesh.geometry.index.count,0);
+    const index=new (vertices>65535?Uint32Array:Uint16Array)(indices);
+    for(const [name,attr] of Object.entries(first.geometry.attributes)){
+      const packed=new attr.array.constructor(vertices*attr.itemSize);
+      geometry.setAttribute(name,new T.BufferAttribute(packed,attr.itemSize,attr.normalized));
+    }
+    let vertex=0,offset=0;
+    const ranges=[];
+    for(const {mesh,chunk} of entries){
+      const source=mesh.geometry,dx=courseLine(chunk.s)-courseLine(firstBlock.s),dz=firstBlock.s-chunk.s;
+      for(const [name,attr] of Object.entries(source.attributes)){
+        const buffer=geometry.attributes[name].array;
+        const start=vertex*attr.itemSize;
+        buffer.set(attr.array,start);
+        if(name==='position'){
+          for(let j=start;j<start+attr.array.length;j+=3){buffer[j]+=dx;buffer[j+2]+=dz;}
+        }
+      }
+      for(let j=0;j<source.index.count;j++)index[offset+j]=vertex+source.index.array[j];
+      ranges.push({chunk,start:offset,end:offset+source.index.count});
+      offset+=source.index.count;vertex+=source.attributes.position.count;
+      mesh.removeFromParent();source.dispose();
+    }
+    geometry.setIndex(new T.BufferAttribute(index,1));geometry.computeBoundingSphere();
+    const mesh=new T.Mesh(geometry,first.material);
+    mesh.matrixAutoUpdate=false;mesh.castShadow=first.castShadow;mesh.receiveShadow=first.receiveShadow;
+    return {mesh,ranges};
+  }
+  function makeStrip(blocks){
+    const bins=new Map(),parts=[],firstBlock=blocks[0];
+    for(const chunk of blocks){
+      for(const mesh of chunk.group.children){
+        const mat=mesh.material;
+        // Reflection emitters, moving doors, swappable district sets and
+        // shaders using local positions keep their own coordinate systems.
+        if(!mesh.userData.bakedSurface||mat.transparent||mat.userData.windowGlow||
+           mat.userData.lampGlow||mat.name==='StreetCurbEmitter'||mat.isShaderMaterial||
+           mat.onBeforeCompile!==T.Material.prototype.onBeforeCompile)continue;
+        const key=mat.id+'/'+mesh.castShadow+'/'+mesh.receiveShadow;
+        let entries=bins.get(key);
+        if(!entries){entries=[];bins.set(key,entries);}
+        entries.push({mesh,chunk});
+      }
+    }
+    const group=new T.Group();group.matrixAutoUpdate=false;
+    for(const entries of bins.values()){
+      if(entries.length<2)continue;
+      const part=mergeSurfaces(entries,firstBlock);
+      parts.push(part);group.add(part.mesh);
+    }
+    return {s:firstBlock.s,last:blocks[blocks.length-1].s,group,parts,firstVisible:NaN,lastVisible:NaN};
+  }
+  const stripLength=8;
   async function prepareMap(progress,yieldFrame){
-    const m=mapMaterials(),blocks=[],actors=global.KGActors||null;
+    const m=mapMaterials(),blocks=[],strips=[],actors=global.KGActors||null;
     const count=courseLength/block;
     let slice=performance.now();
     for(let i=0;i<count;i++){
       blocks.push(makeCourseBlock(i,m,actors));
+      if((i+1)%stripLength===0||i+1===count)
+        strips.push(makeStrip(blocks.slice(i-i%stripLength,i+1)));
       progress((i+1)/count);
       if(performance.now()-slice>11){await yieldFrame();slice=performance.now();}
     }
-    return {m,blocks};
+    return {m,blocks,strips};
   }
   function create(scene,callbacks={}) {
     const period=courseLength,roadLine=courseLine,roadSlope=courseSlope,ground=courseGround;
     const actors=global.KGActors || null;
     const m=callbacks.preparedMap?.m||mapMaterials();
     const blocks=callbacks.preparedMap?.blocks||Array.from({length:period/block},(_,i)=>makeCourseBlock(i,m,actors));
+    const strips=callbacks.preparedMap?.strips||Array.from({length:Math.ceil(blocks.length/stripLength)},
+      (_,i)=>makeStrip(blocks.slice(i*stripLength,(i+1)*stripLength)));
     const sky=makeSky(scene,m);
     const reflections=global.KGWetStreet.create(T,scene,blocks,m);
     const streetScenes=blocks.filter(chunk=>chunk.scenery).map(chunk=>chunk.scenery);
@@ -3438,14 +3512,15 @@
     const actorAhead=48,actorBehind=9;
     const lines=Object.keys(window.KGResidentLines);
     let lastEvent=-Infinity,previous=-Infinity,runSeed=Math.random()*100000|0;
+    const actorKey=slot=>slot.role+slot.variant;
     function attachActor(slot,parent){
-      const stock=pool.get(slot.role+slot.variant);
+      const stock=pool.get(actorKey(slot));
       slot.node=stock?.length?stock.pop():actors.person(slot.role,slot.variant);
       parent.add(slot.node);
       occupied.add(slot);
     }
     function releaseActor(slot){
-      const key=slot.role+slot.variant;
+      const key=actorKey(slot);
       if(!pool.has(key))pool.set(key,[]);
       slot.node.removeFromParent();
       slot.node.visible=true;
@@ -3455,6 +3530,27 @@
       pool.get(key).push(slot.node);
       slot.node=null;
       occupied.delete(slot);
+    }
+    async function prepareActors(visit,yieldFrame){
+      if(!actors)return;
+      const required=new Map(),active=new Map();
+      for(const slot of occupied)active.set(actorKey(slot),slot.node);
+      for(const chunk of blocks){
+        for(const slot of chunk.slots){
+          if(slot.rank<settings.npcs)required.set(actorKey(slot),slot);
+        }
+        if(chunk.resident&&settings.events>0)required.set(actorKey(chunk.resident),chunk.resident);
+      }
+      let slice=performance.now();
+      for(const [key,slot] of required){
+        let node=active.get(key)||pool.get(key)?.[0];
+        if(!node){
+          node=actors.person(slot.role,slot.variant);
+          pool.set(key,[node]);
+        }
+        visit(node);
+        if(performance.now()-slice>=8){await yieldFrame();slice=performance.now();}
+      }
     }
     function update(distance,dt,time,metroDetail=false){
       const p=layoutPhase(distance),origin=roadLine(distance);
@@ -3483,6 +3579,8 @@
       sky.userData.skyPlane.rotation.y=sky.userData.bearing;
       sky.userData.skyline.position.x=-origin;
       const surfaceVisible=!(p>metro.lower+26&&p<metro.upper-26);
+      // The forward view can reach the exit before the runner does.
+      sky.visible=!(p>metro.lower+26&&p<metro.upper-(metroDetail?94:128));
       distantTunnel.position.z=metroDetail?-76:-98.5;
       const farAt=p-distantTunnel.position.z,farBlend=clamp((metro.upper-12-farAt)/18,0,1);
       distantTunnel.visible=farAt>metro.lower+4&&farBlend>0;
@@ -3500,13 +3598,36 @@
         const keep=slot.role==='resident'?rel>=-24&&rel<8:rel>-actorAhead&&rel<actorBehind&&slot.rank<settings.npcs;
         if(!keep)releaseActor(slot);
       }
+      const ahead=metroDetail?88:124;
+      for(const strip of strips){
+        const turn=Math.round((distance+43-strip.s)/period);
+        const local=distance-turn*period;
+        const first=Math.max(strip.s,(Math.floor((local-32)/block)+1)*block);
+        const last=Math.min(strip.last,Math.floor((local+ahead)/block)*block);
+        if(first>last){if(strip.group.parent)strip.group.removeFromParent();continue;}
+        if(!strip.group.parent)scene.add(strip.group);
+        strip.group.matrix.makeTranslation(roadLine(strip.s)-origin,0,local-strip.s);
+        strip.group.matrixWorldNeedsUpdate=true;
+        if(first===strip.firstVisible&&last===strip.lastVisible)continue;
+        strip.firstVisible=first;strip.lastVisible=last;
+        for(const {mesh,ranges} of strip.parts){
+          let start=-1,end=0;
+          for(const range of ranges){
+            if(range.chunk.s<first||range.chunk.s>last)continue;
+            if(start<0)start=range.start;
+            end=range.end;
+          }
+          mesh.visible=start>=0;
+          if(mesh.visible)mesh.geometry.setDrawRange(start,end-start);
+        }
+      }
       for(const chunk of blocks){
         // Pick the closest occurrence to the centre of the visible window.
         const turn=Math.round((distance+43-chunk.s)/period);
         const delta=distance-(chunk.s+turn*period);
         // A bay extends beyond its anchor. Leave room for that geometry and
         // the trailing camera behind the fog wall before dropping a chunk.
-        const visible=delta>=-(metroDetail?88:124) && delta<32;
+        const visible=delta>=-ahead && delta<32;
         if(chunk.updateWind)chunk.updateWind(time,outside&&delta>=-62&&delta<26,sceneMotion);
         if(visible && !chunk.group.parent)scene.add(chunk.group);
         if(!visible && chunk.group.parent)scene.remove(chunk.group);
@@ -3607,8 +3728,14 @@
       if(typeof next?.motion==='boolean')settings.motion=next.motion;
       for(const k of ['events','npcs'])if(Number.isFinite(next?.[k]))settings[k]=clamp(next[k],0,1);
     }
+    function forEachStaticRoot(visit){
+      for(const chunk of blocks)visit(chunk.group);
+      for(const strip of strips)visit(strip.group);
+      for(const scenery of streetScenes)if(!scenery.parent)visit(scenery);
+      visit(sky);visit(distantTunnel);
+    }
     update(courseStart,0,0);
-    return {update,reset,setSettings,reflections,clubStrobe,clubGain:s=>clubGain(layoutPhase(s)),parkedBus:blocks[0].parkedBus};
+    return {update,reset,setSettings,prepareActors,forEachStaticRoot,reflections,clubStrobe,clubGain:s=>clubGain(layoutPhase(s)),parkedBus:blocks[0].parkedBus};
   }
   global.KGWorld={create,prepareSky,prepareMap,ground:courseGround,cameraGround:courseCameraGround,ceiling:s=>ceiling(layoutPhase(s)),
     zone:courseZone,clubGain:s=>clubGain(layoutPhase(s)),underground:s=>underground(layoutPhase(s)),

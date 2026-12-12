@@ -45,26 +45,44 @@
     if(!n.parts)return;
     const by=new Map();
     for(const part of n.parts){
-      if(!by.has(part.material))by.set(part.material,{pos:[],norm:[],col:[],idx:[],uv:[]});
-      const store=by.get(part.material),g=part.geometry, p=g.attributes.position, normal=g.attributes.normal;
-      const mat=new T.Matrix3().getNormalMatrix(part.matrix),v=new T.Vector3(),k=store.pos.length/3, tint=shade(part.color);
-      for(let i=0;i<p.count;i++){
-        v.fromBufferAttribute(p,i).applyMatrix4(part.matrix);store.pos.push(v.x,v.y,v.z);
-        store.uv.push((v.x+.61*v.z)*5.2,(v.y+.34*v.z)*5.2);
-        v.fromBufferAttribute(normal,i).applyMatrix3(mat).normalize();store.norm.push(v.x,v.y,v.z);
-        const tone=g.attributes.color?.getX(i)??1;
-        store.col.push(tint.r*tone,tint.g*tone,tint.b*tone);
-      }
-      if(g.index){for(let i=0;i<g.index.count;i++)store.idx.push(k+g.index.getX(i));}
-      else {for(let i=0;i<p.count;i++)store.idx.push(k+i);}
+      if(!by.has(part.material))by.set(part.material,{parts:[],vertices:0,indices:0});
+      const batch=by.get(part.material),geometry=part.geometry;
+      batch.parts.push(part);
+      batch.vertices+=geometry.attributes.position.count;
+      batch.indices+=geometry.index?.count??geometry.attributes.position.count;
     }
-    for(const [m,data] of by){
+    const mat=new T.Matrix3(),v=new T.Vector3();
+    for(const [material,batch] of by){
+      const positions=new Float32Array(3*batch.vertices),normals=new Float32Array(positions.length);
+      const colors=new Float32Array(positions.length),uv=new Float32Array(2*batch.vertices);
+      const indices=batch.vertices>65535?new Uint32Array(batch.indices):new Uint16Array(batch.indices);
+      let vertex=0,index=0;
+      for(const part of batch.parts){
+        const geometry=part.geometry,{position,normal,color}=geometry.attributes;
+        const tint=shade(part.color),base=vertex;
+        mat.getNormalMatrix(part.matrix);
+        for(let i=0;i<position.count;i++,vertex++){
+          v.fromBufferAttribute(position,i).applyMatrix4(part.matrix).toArray(positions,3*vertex);
+          uv[2*vertex]=(v.x+.61*v.z)*5.2;
+          uv[2*vertex+1]=(v.y+.34*v.z)*5.2;
+          v.fromBufferAttribute(normal,i).applyMatrix3(mat).normalize().toArray(normals,3*vertex);
+          const tone=color?.getX(i)??1;
+          colors[3*vertex]=tint.r*tone;
+          colors[3*vertex+1]=tint.g*tone;
+          colors[3*vertex+2]=tint.b*tone;
+        }
+        if(geometry.index){
+          for(let i=0;i<geometry.index.count;i++)indices[index++]=base+geometry.index.getX(i);
+        }else{
+          for(let i=0;i<position.count;i++)indices[index++]=base+i;
+        }
+      }
       const g=new T.BufferGeometry();
-      g.setAttribute('position',new T.Float32BufferAttribute(data.pos,3));
-      g.setAttribute('normal',new T.Float32BufferAttribute(data.norm,3));
-      g.setAttribute('uv',new T.Float32BufferAttribute(data.uv,2));
-      g.setAttribute('color',new T.Float32BufferAttribute(data.col,3));g.setIndex(data.idx);
-      g.computeBoundingSphere(); const mesh=new T.Mesh(g,m);n.add(mesh);
+      g.setAttribute('position',new T.BufferAttribute(positions,3));
+      g.setAttribute('normal',new T.BufferAttribute(normals,3));
+      g.setAttribute('uv',new T.BufferAttribute(uv,2));
+      g.setAttribute('color',new T.BufferAttribute(colors,3));g.setIndex(new T.BufferAttribute(indices,1));
+      g.computeBoundingSphere();const mesh=new T.Mesh(g,material);n.add(mesh);
     }
     delete n.parts;
   }
@@ -246,13 +264,21 @@
   // decorations into the same skin also keeps the close-up runner to one draw call.
   function skinClothing(template,material){
     const root=group(null,'character'),boneMap=new Map(),indexMap=new Map(),bones=[];
+    let vertexCount=0,indexCount=0;
     template.updateMatrixWorld(true);
     template.traverse(node=>{
+      if(node.isMesh){
+        vertexCount+=node.geometry.attributes.position.count;
+        indexCount+=node.geometry.index.count;
+      }
       if(node===template||!node.isGroup)return;
       const b=new T.Bone();b.name=node.name;b.position.copy(node.position);b.quaternion.copy(node.quaternion);
       (boneMap.get(node.parent)||root).add(b);indexMap.set(node.name,bones.length);bones.push(b);boneMap.set(node,b);
     });
-    const positions=[],normals=[],uv=[],rgb=[],indices=[],weights=[],jointIds=[];
+    const positions=new Float32Array(3*vertexCount),normals=new Float32Array(positions.length);
+    const rgb=new Float32Array(positions.length),uv=new Float32Array(2*vertexCount);
+    const weights=new Float32Array(4*vertexCount),jointIds=new Uint16Array(weights.length);
+    const indices=vertexCount>65535?new Uint32Array(indexCount):new Uint16Array(indexCount);
     const pos=new T.Vector3(),normal=new T.Vector3(),nm=new T.Matrix3(),clamp=v=>Math.min(1,Math.max(0,v));
     function influences(name,x,y){
       let neighbor=name,fraction=0;const side=name.slice(-1);
@@ -281,24 +307,26 @@
       }
       return [indexMap.get(neighbor),fraction];
     }
+    let vertex=0,index=0;
     template.traverse(mesh=>{
       if(!mesh.isMesh)return;
-      const name=mesh.parent.name,attr=mesh.geometry.attributes,base=positions.length/3,owner=indexMap.get(name);
+      const name=mesh.parent.name,attr=mesh.geometry.attributes,base=vertex,owner=indexMap.get(name);
       nm.getNormalMatrix(mesh.matrixWorld);
-      for(let i=0;i<attr.position.count;i++){
+      rgb.set(attr.color.array,3*base);uv.set(attr.uv.array,2*base);
+      for(let i=0;i<attr.position.count;i++,vertex++){
         pos.fromBufferAttribute(attr.position,i);
         const [other,weight]=influences(name,pos.x,pos.y);
-        weights.push(1-weight,weight,0,0);jointIds.push(owner,other,0,0);
-        pos.applyMatrix4(mesh.matrixWorld);positions.push(pos.x,pos.y,pos.z);
-        normal.fromBufferAttribute(attr.normal,i).applyMatrix3(nm).normalize();normals.push(normal.x,normal.y,normal.z);
-        rgb.push(attr.color.getX(i),attr.color.getY(i),attr.color.getZ(i));uv.push(attr.uv.getX(i),attr.uv.getY(i));
+        weights[4*vertex]=1-weight;weights[4*vertex+1]=weight;
+        jointIds[4*vertex]=owner;jointIds[4*vertex+1]=other;
+        pos.applyMatrix4(mesh.matrixWorld).toArray(positions,3*vertex);
+        normal.fromBufferAttribute(attr.normal,i).applyMatrix3(nm).normalize().toArray(normals,3*vertex);
       }
-      const idx=mesh.geometry.index;for(let i=0;i<idx.count;i++)indices.push(base+idx.getX(i));
+      const idx=mesh.geometry.index;for(let i=0;i<idx.count;i++)indices[index++]=base+idx.getX(i);
       mesh.geometry.dispose();
     });
     const g=new T.BufferGeometry();
-    for(const [key,input,size] of [['position',positions,3],['normal',normals,3],['color',rgb,3],['uv',uv,2],['skinWeight',weights,4]])g.setAttribute(key,new T.Float32BufferAttribute(input,size));
-    g.setAttribute('skinIndex',new T.Uint16BufferAttribute(jointIds,4));g.setIndex(indices);g.computeBoundingSphere();
+    for(const [key,input,size] of [['position',positions,3],['normal',normals,3],['color',rgb,3],['uv',uv,2],['skinWeight',weights,4],['skinIndex',jointIds,4]])g.setAttribute(key,new T.BufferAttribute(input,size));
+    g.setIndex(new T.BufferAttribute(indices,1));g.computeBoundingSphere();
     const skin=new T.SkinnedMesh(g,material);root.add(skin);root.updateMatrixWorld(true);skin.bind(new T.Skeleton(bones));
     skin.frustumCulled=false;return root;
   }
@@ -691,9 +719,13 @@
   });
   function person(role='pedestrian',variant=0){
     variant=Number.isFinite(variant)?Math.abs(Math.floor(variant))%6:0;
-    const key=role+'/'+variant;let result;
+    let result;
     if(role==='police'&&officerAsset){result=group(null,'officer');mountOfficer(result);}
     else {
+      // These station roles share a wardrobe. Animation state and skeletons still belong to each clone.
+      const commuter=commuterRoles.has(role);
+      const wardrobe=role==='stationPassenger'?'passenger':role==='stationWorker'?'metro':role;
+      const key=commuter?wardrobe+'/'+(variant%3):role+'/'+variant;
       if(!characters.has(key))characters.set(key,commuterRoles.has(role)?commuterPerson(role,variant):streetRoles.has(role)?streetPerson(role,variant):lowRoles.has(role)?crowdCharacter(role,variant):riggedCharacter(role,variant));
       result=cloneRig(characters.get(key));if(role==='police')pendingOfficers.add(result);
     }

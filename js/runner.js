@@ -96,7 +96,7 @@
           if(height<=0 || !model.getObjectByName('mixamorigHips'))throw Error('Не удалось найти скелет персонажа.');
           const running={scene:model,animations:retargetClips(runSource,model,height/.97992)};
           const sliding={scene:slider,animations:retargetClips(slideSource,slider,height/.97992)};
-          const character=createRunner(running,sliding,height,true);
+          const character=createRunner(running,sliding,height,skin);
           character.name=skin===2?'GopnikRunner':'MadkidRunner';
           runnerModels.set(skin,character);
         }).catch(error=>{alternateRunners.delete(skin);throw error;});
@@ -377,6 +377,7 @@
     return (time,amount,motion,distance)=>{
       brightness.value=outsoleMat.opacity=amount;
       const enabled=amount>.001;
+      if(!enabled&&!active)return;
       const dt=time-lastTime,travel=distance-lastDistance;
       const reset=!active || !enabled || dt<0 || dt>.26 || travel<-.01 || travel>6;
       const world=window.KGWorld;
@@ -518,7 +519,26 @@
       shade(lower,bottom,lowerWeight,1.40,slider.visible?.89:1.36);
     };
   }
-  function createRunner(bundle,slideBundle,height,retargeted=false){
+  // Sampled once from each shipped skinned mesh and the retargeted surf clip, in metres.
+  const alternateSlideLift={
+    2:[0,-.11852,-.11495,-.11430,-.11483,-.11398,-.11004,-.10613,-.10422,-.10479,
+      -.10737,-.11030,-.11226,-.11221,-.11040,-.10848,-.10792,-.10867,-.11015,-.11129,
+      -.11121,-.11058,-.11005,-.10954,-.11006,-.11165,-.11368,-.11471,-.11351,-.11052,
+      -.10695,-.10545,-.10582,-.10724,-.10934,-.11141,-.11232,-.11217,-.11105,-.10875,
+      -.10599,-.10384,-.10282,-.10339,-.10645,-.11018,-.11370,-.11646,-.11777],
+    3:[0,-.10935,-.10533,-.10402,-.10349,-.10150,-.09619,-.09093,-.08804,-.08843,
+      -.09152,-.09505,-.09718,-.09683,-.09456,-.09222,-.09149,-.09234,-.09408,-.09536,
+      -.09531,-.09462,-.09402,-.09357,-.09428,-.09616,-.09850,-.09974,-.09861,-.09578,
+      -.09261,-.09168,-.09278,-.09502,-.09790,-.10041,-.10144,-.10102,-.09944,-.09671,
+      -.09366,-.09150,-.09070,-.09173,-.09542,-.09970,-.10338,-.10593,-.10674],
+    4:[0,-.08261,-.07785,-.07401,-.06924,-.06200,-.05155,-.04200,-.03637,-.03612,
+      -.04043,-.04579,-.04911,-.04886,-.04585,-.04270,-.04163,-.04278,-.04526,-.04697,
+      -.04700,-.04612,-.04529,-.04508,-.04646,-.04935,-.05279,-.05471,-.05286,-.04871,
+      -.04421,-.04272,-.04454,-.04841,-.05335,-.05778,-.06000,-.05974,-.05742,-.05325,
+      -.04850,-.04524,-.04420,-.04607,-.05169,-.05802,-.06316,-.06633,-.06661]
+  };
+  function createRunner(bundle,slideBundle,height,skin=1){
+    const retargeted=skin!==1;
     const slider = slideBundle.scene;
     slider.name = 'SlideModel';
     slider.rotation.y = Math.PI;
@@ -531,16 +551,12 @@
     const slideAction = slideMixer.clipAction(surf);
     slideAction.play();
     // Ground offsets sampled from the skinned mesh across the supplied clip.
-    let slideLift = [-0.0629,-0.0624,-0.0632,-0.0642,-0.0651,-0.0648,-0.0642,-0.0639,-0.0636,-0.064,-0.0644,-0.0643,-0.0636,-0.0627,-0.062,-0.0618,-0.062,-0.0624,-0.0627,-0.0626,-0.0625,-0.0625,-0.0623,-0.0623,-0.0626,-0.0629,-0.063,-0.0631,-0.0632,-0.0636,-0.0648,-0.0656,-0.0658,-0.0662,-0.0663,-0.0656,-0.0649,-0.0644,-0.0641,-0.0642,-0.0646,-0.065,-0.0652,-0.0656,-0.066,-0.0663,-0.0663,-0.066,-0.0657];
+    const slideLift=alternateSlideLift[skin]??[-0.0629,-0.0624,-0.0632,-0.0642,-0.0651,-0.0648,-0.0642,-0.0639,-0.0636,-0.064,-0.0644,-0.0643,-0.0636,-0.0627,-0.062,-0.0618,-0.062,-0.0624,-0.0627,-0.0626,-0.0625,-0.0625,-0.0623,-0.0623,-0.0626,-0.0629,-0.063,-0.0631,-0.0632,-0.0636,-0.0648,-0.0656,-0.0658,-0.0662,-0.0663,-0.0656,-0.0649,-0.0644,-0.0641,-0.0642,-0.0646,-0.065,-0.0652,-0.0656,-0.066,-0.0663,-0.0663,-0.066,-0.0657];
 
     if(retargeted){
-      // Recompute the ground clearance of the shared surf animation for these legs and shoes.
-      const bounds=new T.Box3();
-      slideLift=Array.from(slideLift,(_,index)=>{
-        slideAction.time=Math.min(surf.duration-.00001,surf.duration*index/(slideLift.length-1));
-        slideMixer.update(0);
-        return -bounds.setFromObject(slider,true).min.y;
-      });
+      // The alternate shoes are mounted at the end pose used for the height samples.
+      slideAction.time=surf.duration-.00001;
+      slideMixer.update(0);
     }
 
     const model = bundle.scene;
@@ -580,7 +596,7 @@
     const rightHeel=slider.getObjectByName('mixamorigRightFoot');
     const contact=new T.Vector3();
     const skateMaterial=new T.ShaderMaterial({
-      transparent:true,depthWrite:false,side:T.DoubleSide,
+      transparent:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,
       uniforms:{elapsed:{value:0},visibility:{value:0},lengthMeters:{value:0},
         leftStart:{value:new T.Vector2()},rightStart:{value:new T.Vector2()}},
       vertexShader:`
@@ -642,22 +658,26 @@
     holder.add(trail);
     let previous;
     holder.userData.animateRunner = (time, pose, amount) => {
-      const action = pose === 'jump' ? actions.jump : actions.run;
-      if (action !== previous) {
-        previous?.stop();
-        action.reset().play();
-        previous = action;
-      }
-      const duration = action.getClip().duration;
-      const airborne = Math.max(0, Math.min(1, (1-amount)/2));
-      action.time = pose === 'jump' ? Math.min(duration-0.0001,duration*airborne)
-        : pose === 'caught' ? duration*.18
-        : time%duration;
-      mixer.update(0);
       slider.visible = pose === 'slide';
       model.visible = !slider.visible;
+      // Three updates bone matrices even under invisible groups. Keep only the rendered rig attached.
+      const activeRig=slider.visible?slider:model, hiddenRig=slider.visible?model:slider;
+      if(hiddenRig.parent)holder.remove(hiddenRig);
+      if(!activeRig.parent)holder.add(activeRig);
       trail.visible = slider.visible;
-      if (trail.visible) {
+      if(model.visible){
+        const action=pose==='jump'?actions.jump:actions.run;
+        if(action!==previous){
+          previous?.stop();
+          action.reset().play();
+          previous=action;
+        }
+        const duration=action.getClip().duration;
+        const airborne=Math.max(0,Math.min(1,(1-amount)/2));
+        action.time=pose==='jump'?Math.min(duration-.0001,duration*airborne)
+          :pose==='caught'?duration*.18:time%duration;
+        mixer.update(0);
+      }else{
         const progress = Math.max(0, Math.min(1, amount));
         slideAction.time = Math.min(surf.duration-.00001, progress*surf.duration);
         slideMixer.update(0);

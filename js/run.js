@@ -472,6 +472,53 @@
     return mesh;
   }
 
+  // Both coin LODs have a single rigid mesh. Their transforms and collection
+  // state remain independent, while a trail needs at most two GPU draws.
+  function makeCoinBatches(T, actors, scene) {
+    const levels = actors.pickup('coin').levels;
+    let capacity = 0, batches = [];
+    function reserve(count) {
+      if (count <= capacity) return;
+      capacity = Math.max(64, count * 2);
+      for (const batch of batches) {
+        batch.removeFromParent();
+        batch.dispose();
+      }
+      batches = levels.map(({object}) => {
+        const source = object.children[0];
+        const batch = new T.InstancedMesh(source.geometry, source.material, capacity);
+        batch.name = object.name;
+        batch.count = 0;
+        batch.instanceMatrix.setUsage(T.DynamicDrawUsage);
+        batch.frustumCulled = false;
+        scene.add(batch);
+        return batch;
+      });
+    }
+    reserve(1);
+    return function updateCoins(live, camera) {
+      reserve(live.length);
+      for (const batch of batches) batch.count = 0;
+      for (const e of live) {
+        if (e.type !== 'coin' || !e.mesh.visible) continue;
+        const distance = e.mesh.position.distanceToSquared(camera.position);
+        const limit = levels[1].distance * (e.farCoin ? 1 - levels[1].hysteresis : 1) * camera.zoom;
+        e.farCoin = distance >= limit * limit;
+        const batch = batches[e.farCoin ? 1 : 0];
+        e.mesh.updateMatrix();
+        batch.setMatrixAt(batch.count++, e.mesh.matrix);
+      }
+      for (const batch of batches) {
+        batch.visible = batch.count > 0;
+        if (batch.visible) {
+          batch.instanceMatrix.clearUpdateRanges();
+          batch.instanceMatrix.addUpdateRange(0, batch.count * 16);
+          batch.instanceMatrix.needsUpdate = true;
+        }
+      }
+    };
+  }
+
   function create(canvas, callbacks = {}, initialSettings = {}) {
     const T = global.THREE, worldModule = global.KGWorld, actors = global.KGActors;
     const cfg = Object.assign({}, defaults, initialSettings);
@@ -548,6 +595,7 @@
     const group = new T.Group();
     const live = [], free = new Map(), runners = new Map();
     scene.add(group);
+    const updateCoins = makeCoinBatches(T, actors, scene);
     let pickupLights, lightTransform, lightCount = 0;
     if (T.CanvasTexture) {
       const cv = document.createElement('canvas');
@@ -619,6 +667,7 @@
       graphicsConfigured=true;
       const autoEconomy = cfg.quality === 'auto';
       film?.setQuality(autoEconomy ? 'low' : cfg.quality);
+      traffic.setQuality(cfg.quality);
       city.reflections.setQuality(cfg.quality);
       // The extra fixtures only light the club. Keep the shader light count
       // stable throughout the route and reserve the full set for High.
@@ -655,7 +704,7 @@
     function recycle(index) {
       const e = live[index];
       if (e.mesh) {
-        group.remove(e.mesh);
+        e.mesh.removeFromParent();
         const bucket = free.get(e.key) || [];
         bucket.push(e.mesh);
         free.set(e.key,bucket);
@@ -663,6 +712,7 @@
       live.splice(index,1);
     }
     function modelFor(e) {
+      if (e.type === 'coin') return new T.Object3D();
       if (pickup(e)) return actors.pickup(e.type);
       if (crowdMember(e)) return actors.person(e.type,e.variant%3);
       return actors.obstacle(e.type,busDeck);
@@ -677,9 +727,18 @@
       e.cleared = false;
       mesh.visible = true;
       mesh.rotation.set(0,0,0);
-      if(e.type==='bus'&&e.ramped)mesh.rotation.y=Math.PI;
+      if (!crowdMember(e)) {
+        const x = e.x ?? LANES[e.lane], anchor = e.joint ?? e.s;
+        const grade = roadSlope(anchor);
+        e.worldX = x + roadLine(anchor) + (e.s - anchor) * grade;
+        e.baseY = ground(e.s, x);
+        if (!pickup(e)) {
+          mesh.rotation.y = (e.ramped ? Math.PI : e.yaw || 0) - Math.atan(grade);
+          if (e.type === 'ramp' || e.type === 'bus') mesh.scale.z = Math.hypot(1, grade);
+        }
+      }
       if (pickup(e) && mesh.scale) mesh.scale.setScalar(1.38);
-      group.add(mesh);
+      if (e.type !== 'coin') group.add(mesh);
       live.push(e);
     }
     function fill() {
@@ -702,7 +761,7 @@
       runner.rotation.set(0,0,0);
     }
     let preparedQuality, preparing, deferredSettings, resizePending=false, graphicsConfigured=false;
-    const prepareKey=()=>cfg.quality+'/'+cfg.skin;
+    const prepareKey=()=>[cfg.quality,cfg.skin,cfg.npcs,cfg.events>0].join('/');
     const nextFrame=()=>callbacks.onPrepareYield?.()??new Promise(resolve=>setTimeout(resolve,0));
     function waitFor(promise,limit,message){
       let timer;
@@ -719,6 +778,7 @@
       // Build expensive prop templates once. Additional copies share their buffers
       // and enter the pool only when the generator actually needs that object.
       const types=[...new Set([...Object.keys(shapes),'ramp',...pickupTypes])];
+      const streetActors=new Set();
       let slice=performance.now();
       for(const [i,type] of types.entries()){
         const key=crowdMember({type})?type+'-0':type;
@@ -728,6 +788,8 @@
         onProgress(.38*(i+1)/types.length,'Предметы и персонажи');
         if(performance.now()-slice>=12){await nextFrame();slice=performance.now();}
       }
+      onProgress(.38,'Прохожие');
+      await city.prepareActors(node=>streetActors.add(node),nextFrame);
       const mgr=T.DefaultLoadingManager,prev=mgr.onLoad;
       let settle;
       try{
@@ -736,33 +798,62 @@
           mgr.itemStart('runner-preload-barrier');mgr.itemEnd('runner-preload-barrier');
         }),90000,'Не завершилась загрузка текстур.');
       }finally{if(mgr.onLoad===settle)mgr.onLoad=prev;}
-      onProgress(.55,'Графика стартового участка');
+      onProgress(.40,'Шейдеры трассы');
       await nextFrame();
       const oldTarget=renderer.getRenderTarget();
       try{
         if(renderer.getContext().isContextLost())throw new Error('Потерян контекст WebGL.');
         renderer.setRenderTarget(film?.sceneTarget()||null);
-        scene.add(samples);
-        await waitFor(renderer.compileAsync(scene,camera),90000,'Видеодрайвер не завершил подготовку шейдеров.');
-        const textures=new Set();
-        scene.traverseVisible(object=>{
-          for(const material of Array.isArray(object.material)?object.material:[object.material]){
-            if(!material)continue;
-            for(const value of Object.values(material)){
-              if(value?.isTexture && !value.isRenderTargetTexture)textures.add(value);
-            }
+        // Most route blocks are detached until they approach the camera. Compile
+        // their actual meshes against the same fog, lights and render target.
+        // This temporary list borrows roots without changing their parents.
+        const roots=new Set(scene.children.filter(child=>!child.isLight));
+        city.forEachStaticRoot(root=>roots.add(root));
+        for(const actor of streetActors)if(!actor.parent)roots.add(actor);
+        roots.add(samples);
+        const course=new T.Group();
+        course.children=Array.from(roots);
+        const shaderTimeout='Видеодрайвер не завершил подготовку шейдеров.';
+        const compiling=[];
+        slice=performance.now();
+        for(let i=0;i<course.children.length;i+=6){
+          const batch=new T.Group();
+          batch.children=course.children.slice(i,i+6);
+          compiling.push(renderer.compileAsync(batch,camera,scene));
+          if(performance.now()-slice>=8){
+            onProgress(.40+.15*(i+batch.children.length)/course.children.length,'Шейдеры трассы');
+            await nextFrame();slice=performance.now();
           }
-        });
+        }
+        const effects=[traffic.smokeScene,traffic.smokeCompositeScene];
+        for(const effect of effects)compiling.push(renderer.compileAsync(effect,camera));
+        await waitFor(Promise.all(compiling),90000,shaderTimeout);
+        const materials=new Set(),textures=new Set();
+        function collectMaterials(object){
+          if(Array.isArray(object.material))for(const mat of object.material)materials.add(mat);
+          else if(object.material)materials.add(object.material);
+        }
+        course.traverse(collectMaterials);
+        for(const effect of effects)effect.traverse(collectMaterials);
+        function collectTexture(value){
+          if(value?.isTexture && !value.isRenderTargetTexture)textures.add(value);
+        }
+        for(const material of materials){
+          Object.values(material).forEach(collectTexture);
+          if(material.uniforms)for(const uniform of Object.values(material.uniforms))collectTexture(uniform.value);
+        }
         let uploaded=0;
         slice=performance.now();
         for(const texture of textures){
           renderer.initTexture(texture);
-          if(performance.now()-slice>=7 || ++uploaded>=4){
-            await nextFrame();slice=performance.now();uploaded=0;
+          uploaded++;
+          if(performance.now()-slice>=7 || uploaded%12===0){
+            onProgress(.55+.44*uploaded/textures.size,'Текстуры трассы');
+            await nextFrame();slice=performance.now();
           }
         }
       }finally{
-        samples.removeFromParent();samples.clear();
+        samples.clear();
         renderer.setRenderTarget(oldTarget);
       }
       onProgress(1,'Готово');
@@ -1210,17 +1301,10 @@
           const poseClock=e.behavior==='atTable'&&!motionOK()?0:clock;
           if(m.visible)actors.pose(m,poseClock*gait+e.variant,npc.action,npc.action==='catch'?clipTime:npc.direction);
         } else {
-          const x = e.x ?? LANES[e.lane], base = ground(e.s,x);
-          // Both ends of the bus platform share one tangent at their joint.
-          const anchor=e.joint??e.s,grade=roadSlope(anchor);
-          m.position.set(x+drift(anchor)+(e.s-anchor)*grade,base,position-e.s);
+          m.position.set(e.worldX-origin,e.baseY,position-e.s);
           if (e.type==='bus' && (!busPosition || Math.abs(m.position.z)<Math.abs(busPosition.z))) {
             soundingBus=e;
             busPosition=m.position;
-          }
-          if(!pickup(e)){
-            m.rotation.y=(e.ramped?Math.PI:e.yaw||0)-Math.atan(grade);
-            if(e.type==='ramp'||e.type==='bus')m.scale.z=Math.hypot(1,grade);
           }
           if (pickup(e)) {
             // The distant trail reads as a sparkle. Tiny cans need full geometry
@@ -1456,12 +1540,15 @@
     }
     function adaptTiming(elapsed) {
       if (cfg.quality !== 'auto' || elapsed<=0) return;
-      elapsed = Math.min(elapsed, .25);
-      qualityBad = elapsed > 0.025 ? qualityBad+elapsed : Math.max(0,qualityBad-elapsed*0.4);
+      // Lower resolution for sustained missed 60 Hz deadlines. An isolated
+      // stall should not also cause the render targets to be reallocated.
+      elapsed = Math.min(elapsed, .05);
+      qualityBad = elapsed > 0.021 ? qualityBad+elapsed : Math.max(0,qualityBad-elapsed*0.6);
       qualityGood = elapsed < 0.019 ? qualityGood+elapsed : 0;
       const cap = Math.min(touchDisplay ? .9 : 1.45, global.devicePixelRatio || 1, Math.sqrt(2100000 / (width * height)));
-      if (qualityBad>.7 && pixelRatio>0.61) {
-        pixelRatio = Math.min(pixelRatio, Math.max(0.6,pixelRatio-0.18));
+      const floor = Math.min(cap, .60, Math.sqrt(520000 / (width * height)));
+      if (qualityBad>.7 && pixelRatio>floor+.01) {
+        pixelRatio = Math.max(floor,pixelRatio*.82);
         renderer.setPixelRatio(pixelRatio);
         qualityBad=qualityGood=0;
       } else if (!mobilePacing && qualityGood>12 && pixelRatio<cap) {
@@ -1472,6 +1559,7 @@
     }
     function drawFrame(){
       const at=renderDistance;
+      updateCoins(live,camera);
       city.reflections.draw(renderer,camera,at,ground,daylight);
       if(film)film.draw(scene,camera,underground,traffic.drawForeground,daylight);
       else {renderer.render(scene,camera);traffic.drawForeground(renderer,scene,camera);}

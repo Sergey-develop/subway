@@ -262,7 +262,43 @@
     });
     const scene=new T.Scene(),shell=new T.Mesh(new T.SphereGeometry(64,20,12),material);
     shell.frustumCulled=false;scene.add(shell);
-    return {scene,shell,uniforms};
+    // The volume contains only soft extinction. Render its rays at half width and height
+    // on the lighter presets, then blend them over the sharp streets and cars.
+    const target=new T.WebGLRenderTarget(1,1,{depthBuffer:false,stencilBuffer:false,
+      minFilter:T.LinearFilter,magFilter:T.LinearFilter,generateMipmaps:false});
+    const compositeScene=new T.Scene(),screenSize=new T.Vector2();
+    const triangle=new T.BufferGeometry();
+    triangle.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3));
+    const quad=new T.Mesh(triangle,new T.ShaderMaterial({
+      uniforms:{vapor:{value:target.texture}},transparent:true,depthTest:false,depthWrite:false,
+      vertexShader:`varying vec2 sampleUV;
+        void main(){sampleUV=position.xy*.5+.5;gl_Position=vec4(position.xy,0.,1.);}`,
+      fragmentShader:`uniform sampler2D vapor;varying vec2 sampleUV;
+        void main(){gl_FragColor=texture2D(vapor,sampleUV);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`
+    }));
+    quad.frustumCulled=false;compositeScene.add(quad);
+    let reduced=false;
+    function setQuality(quality){
+      reduced=quality!=='high';
+      material.blending=reduced?T.NoBlending:T.NormalBlending;
+      if(!reduced)target.setSize(1,1);
+    }
+    function render(renderer,camera){
+      if(!reduced){renderer.render(scene,camera);return;}
+      const previous=renderer.getRenderTarget();
+      if(previous)screenSize.set(previous.width,previous.height);
+      else renderer.getDrawingBufferSize(screenSize);
+      target.setSize(Math.max(1,Math.ceil(screenSize.x/2)),Math.max(1,Math.ceil(screenSize.y/2)));
+      try{
+        renderer.setRenderTarget(target);
+        renderer.render(scene,camera);
+      }finally{renderer.setRenderTarget(previous);}
+      renderer.render(compositeScene,camera);
+    }
+    return {scene,shell,uniforms,compositeScene,setQuality,render};
   }
   function headlights(T){
     const canvas=document.createElement('canvas');canvas.width=canvas.height=64;
@@ -335,7 +371,7 @@
     pen.position.set(.007,-.048,-.023);(joints.palmR||smoker).add(pen);
     const ember=new T.Mesh(new T.SphereGeometry(.014,8,6),new T.MeshBasicMaterial({color:0xffac63}));
     ember.position.y=-.054;pen.add(ember);
-    const mouth=new T.Vector3(),fogTone=new T.Color(0xb4b0ba);
+    const mouth=new T.Vector3(),fogTone=new T.Color(0xb4b0ba),savedFog=new T.Color();
     let lap,offset,rowIndex,density,roadSpeed,breathAge,triggered;
     function reset(){
       lap=-1;offset=0;rowIndex=0;density=0;roadSpeed=8;breathAge=-1;triggered=false;
@@ -443,23 +479,27 @@
       const amount=inside.uniforms.strength.value;
       if(amount<=.002)return;
       const autoClear=renderer.autoClear,mask=camera.layers.mask,background=scene.background;
-      const fog=scene.fog,near=fog.near,far=fog.far,oldColor=fog.color.getHex();
+      const fog=scene.fog,near=fog.near,far=fog.far,updateMatrices=scene.matrixWorldAutoUpdate;
+      savedFog.copy(fog.color);
       try{
         inside.shell.position.copy(camera.position);
         inside.uniforms.origin.value.add(camera.position);
         renderer.autoClear=false;
-        renderer.render(inside.scene,camera);
+        inside.render(renderer,camera);
         renderer.clearDepth();
         camera.layers.set(smokeLayer);scene.background=null;
         const closing=roadSpeed+8.5+Math.min(roadSpeed,14)*.30;
         fog.near+=(5+closing*.47-near)*amount;
         fog.far+=(5+closing*1.26-far)*amount;
         fog.color.lerp(fogTone,amount);
+        // The main city pass has already updated these transforms for this frame.
+        scene.matrixWorldAutoUpdate=false;
         renderer.render(scene,camera);
       }finally{
         inside.uniforms.origin.value.sub(camera.position);
         renderer.autoClear=autoClear;camera.layers.mask=mask;
-        scene.background=background;fog.near=near;fog.far=far;fog.color.setHex(oldColor);
+        scene.matrixWorldAutoUpdate=updateMatrices;
+        scene.background=background;fog.near=near;fog.far=far;fog.color.copy(savedFog);
       }
     }
     function primeSmoke(renderer,scene,camera,film){
@@ -477,7 +517,9 @@
       }finally{bank.begin(0,cars,1,-1);bank.finish();reset();}
     }
     reset();
-    return {root,cars,reset,step,pose,primeSmoke,drawForeground,get smoke(){return density;},get active(){return density>0;}};
+    return {root,cars,reset,step,pose,primeSmoke,drawForeground,setQuality:inside.setQuality,
+      smokeScene:inside.scene,smokeCompositeScene:inside.compositeScene,smokeTexture:volume,
+      get smoke(){return density;},get active(){return density>0;}};
   }
   global.KGTraffic={create,reserved,inSmoke,smokeLayer};
 })(typeof window==='undefined'?globalThis:window);
